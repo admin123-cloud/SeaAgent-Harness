@@ -16,7 +16,7 @@ description: >-
 
 - **不接受“背定义/看完了视频”**：必须能用工程视角讲清 **为什么这样设计、边界和失败模式是什么、生产环境怎么兜底与量化**。
 - **代码类任务（SreAgent / Lab）**：必须先在本机跑通实际验证命令（导入、依赖方向、离线断言、脱敏检查），再追问设计取舍。
-- **概念/阅读类任务**：必须审阅用户写在 `progress.json` 的笔记，再出 **2–3 道 35K 级追问**（至少包含 1 道场景排障或架构取舍题）。
+- **概念/视频/阅读类任务**：重点核对用户是否用自己的话抓住了**主线直觉与核心边界**。若对应模块尚未动手编码或跑 Lab 实验，**严禁拿跨层/超纲场景面试题高压抽考**（待动手实现对应模块后再做 35K 面试深挖；仅在用户主动要求模拟追问或处于复习考前时才加压出 2–3 题）。
 
 ## 执行步骤
 
@@ -33,6 +33,10 @@ description: >-
    - 点评已提交的笔记/代码亮点与明显缺漏；
    - 结合本块答疑中暴露的薄弱点，提出 **2–3 道 35K 面试官视角追问**（若为“补学复验”，仅针对上次 `remediation` 清单追问），等待用户作答。
    - **若通过 `qa_watcher.py` 接收到 `kind == "acceptance"` 的 `acc-...` 验收线程**：先调用 `python F:\Projects\ai-learning-os\qa_watcher.py reply --thread-id <acc-id> --file <reply.md>` 将初评与 2–3 道追问直接写回网页工作台（状态自动变为 `answered` 等待学员在网页内作答），随后继续后台 `watch` 等待学员作答回传。
+
+### 补充：AI Learning OS 实时问答与 `qa_watcher.py` 操作规程
+- 挂起监听：`python F:\Projects\ai-learning-os\qa_watcher.py watch --interval 1.5`（以 `WaitMsBeforeAsync: 500`、`IsDaemon: false` 后台运行，收到任务通知后再处理，勿轮询）。
+- 发送答疑回复：将回复写入会话 `scratch/*.md` 后执行 `python F:\Projects\ai-learning-os\qa_watcher.py reply --thread-id <id> --file <reply.md> --tags "标签1,标签2"`，回复成功后**立刻重新挂起 `watch`**（工作台 `renderMd` 支持 GFM 表格与 `<br>` 换行）。
 
 ### 第二阶段：裁定、学习块结案总结与回写（用户答完追问后执行）
 4. **给出明确 3 档裁定 + 学习块结案总结**：

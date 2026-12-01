@@ -16,6 +16,7 @@ description: >-
 1. **检查变更范围**：
    - 在 `F:\Projects\SreAgent` 运行 `git status -sb` 与 `git diff`（或 `git show --stat`），确认变更严格落在当前任务范围内；确认**搬家与改逻辑未混在同一步**。
 2. **执行硬性本地验证（不靠肉眼猜测）**：
+   - **本机解释器与环境变量约定**：运行前优先检查仓库默认 Python；在本机若 `venv\Scripts\python.exe` 触发 `_ssl` DLL 加载失败，改用已安装完整依赖（`pydantic`/`openai`/`mcp`/`anyio`）的 `F:\python\python3.12\python.exe` 配合 `$env:PYTHONPATH="src"` 执行验证，并在验收报告中如实记录所选解释器路径。
    - **全包导入检查**：在 `src` 目录下运行 `python -c "import agent, tools, skills, web_app; print('imports ok')"`。
    - **包依赖方向检查（`CLAUDE.md §6`）**：
      - `tools/*.py` 不得导入 `agent` 或 `skills`；

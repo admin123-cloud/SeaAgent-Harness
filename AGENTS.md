@@ -47,3 +47,9 @@
 - Run Graphify through `python scripts/graphify_project.py ...`. The wrapper sets Graphify's output to the repository-root `.graphify/` directory and runs commands from the repository root.
 - `python scripts/graphify_project.py update` refreshes the code graph for `src`. Other Graphify commands, such as `query`, `path`, and `explain`, are passed through to the CLI.
 - Use the wrapper for updates so Graphify's scan-root marker stays repository-relative across machines.
+
+## 6. 学习节奏、Python 补强与测试指导护栏
+
+- **三步推进节奏（先直觉、再动手、后面试）**：遵循“① 高信噪比视频/核心原理建立直觉 → ② 动手编码或 Lab 实验踩坑 → ③ 写完对应模块后再做 35K 面试深挖”。纯理论/概念任务未结合代码实操前，**严禁用超纲综合面试题高压抽考**。
+- **不脱产刷泛 Python 语法课**：用户具备资深 Java 工程背景，Python 短板通过“IDE 类型检查标红 + commit 前实跑 `verify_*` 脚本 + 高频差异速查”在主线中边写边补，不打断主线去刷泛基础语法考试。
+- **测试脚本指导粒度**：指导编写 `verify_*.py` 等离线验证脚本时，需给出可直接参照的 Fake / Stub 类结构（含关键字段与方法签名）和核心断言骨架（仍遵守不越权代写 `src/` 业务代码的原则）。
