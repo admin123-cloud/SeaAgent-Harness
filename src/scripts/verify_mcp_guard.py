@@ -179,7 +179,7 @@ async def check_adapter_admission_integration() -> None:
         server_name="k8s",
         command="dummy-k8s-mcp.exe",
         args=("--config", "dummy.toml"),
-        kubeconfig=Path("D:/AI/Develop/SreAgent/.sre-agent-data/secrets/kubeconfig.yaml"),
+        kubeconfig=Path("Z:/secret/SA_TOKEN_SHOULD_NOT_LEAK/kubeconfig.yaml"),
     )
 
     # 注意：这里入参名（allowed_names / baseline_hashes / audit_events 等）需与你自己在
@@ -195,7 +195,7 @@ async def check_adapter_admission_integration() -> None:
     specs = await adapter.list_tool_specs()
     registered_names = [s.name for s in specs]
     expect(
-         "mcp__k8s__pods_list_in_namespace" in registered_names,
+         registered_names == ["mcp__k8s__pods_list_in_namespace"],
         f"断言 5 失败，仅应注册合法未篡改工具，实际为: {registered_names!r}",
     )
     expect(len(audit_events) == 2, f"应记录 2 条拦截审计事件，实际为 {len(audit_events)}: {audit_events!r}")
