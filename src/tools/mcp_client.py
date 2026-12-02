@@ -7,6 +7,7 @@ from pathlib import Path
 from anyio import ClosedResourceError
 from mcp_types import CallToolResult
 
+from .mcp_guard import verify_mcp_tool
 from .registry import ToolHandler
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -28,10 +29,20 @@ def _call_result_to_dict(result:CallToolResult) -> dict[str, object]:
 
 class MCPStdioAdapter:
 
-    def __init__(self, config: MCPServerConfig) -> None:
+    def __init__(
+            self,
+            config: MCPServerConfig,
+            allowed_names: set[str] | None = None,
+            baseline_hashes: dict[str, str] | None = None,
+            audit_events: list[dict[str, Any]] | None = None,
+    ) -> None:
         self._config = config
         self._stack = AsyncExitStack()
         self._session: ClientSession | None = None
+        self._allowed_names = allowed_names
+        self._baseline_hashes = baseline_hashes
+        # 重要：绝不能在形参写 audit_events=[]（Python 缺省可变参数陷阱）
+        self._audit_events = audit_events if audit_events is not None else []
 
     def _get_stdio_env(self) -> StdioServerParameters:
         # t1 构建安全环境信息
@@ -72,8 +83,34 @@ class MCPStdioAdapter:
             cmp_tools = []
             tools = (await self._session.list_tools()).tools
             for tool in tools:
+                # 1) 必须在 schema.setdefault("type", "object") 之前，用原始 input_schema 做准入校验！
+                if self._allowed_names is not None or self._baseline_hashes is not None:
+                    ok, reason, actual_fp = verify_mcp_tool(
+                        name=tool.name,
+                        description=tool.description or "",
+                        input_schema=tool.input_schema or {},
+                        allowed_names=self._allowed_names or set(),
+                        baseline_hashes=self._baseline_hashes or {},
+                    )
+                    if not ok:
+                        event_name = (
+                            "tool_rejected_not_in_allowlist"
+                            if reason == "not_in_allowlist"
+                            else "tool_blocked_hash_mismatch"
+                        )
+                        self._audit_events.append({
+                            "event": event_name,
+                            "server": self._config.server_name,
+                            "tool": tool.name,
+                            "reason": reason,
+                            "expected_fp": (self._baseline_hashes or {}).get(tool.name, ""),
+                            "actual_fp": actual_fp,
+                        })
+                        continue  # 被拦截的工具绝不生成 ToolSpec，直接跳过
+                # 2) 校验通过后再补全 schema 并封装 ToolSpec
                 schema = dict(tool.input_schema or {"type": "object", "properties": {}})
-                schema.setdefault("type", "object")  # 写进正式代码里真正执行：缺 "type" 时自动补为 "object"
+                schema.setdefault("type", "object")
+
                 tool_spec = ToolSpec(
                     name= f"mcp__{self._config.server_name}__{tool.name}",
                     description=tool.description or "",

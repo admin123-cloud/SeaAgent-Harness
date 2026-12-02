@@ -6,7 +6,7 @@ from typing import Any
 def  compute_tool_fingerprint(name: str, description: str, input_schema: dict[str, Any]) -> str:
     """ 定义规范化指纹函数 """
     payload = {
-        "name": name.strip(),
+        "name": name,
         "description": description or "",
         "input_schema":input_schema or {}
     }
@@ -36,7 +36,7 @@ def verify_mcp_tool(
 
     # 3: 取 expected = baseline_hashes.get(name, "")；若为空或 not hmac.compare_digest(actual, expected) 返回 (False, "hash_mismatch", actual)
     expect_hash = baseline_hashes.get(name)
-    if expect_hash is None or not hmac.compare_digest(actual_hash, expect_hash):
+    if not expect_hash or not hmac.compare_digest(actual_hash, expect_hash):
         return False, "hash_mismatch", actual_hash
     return True, "ok", actual_hash
 
