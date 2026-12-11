@@ -1,7 +1,7 @@
 import os
 from openai import OpenAI
 from dotenv import load_dotenv
-from typing import List, Dict
+from typing import List, Dict,Any
 
 # 加载 .env 文件中的环境变量
 load_dotenv()
@@ -44,6 +44,34 @@ class OpenAiLLMClient:
                 return ""
             print(f"✅ 大语言模型响应成功:{response.choices[0].message.content}")
             return response.choices[0].message.content or ""
+        except Exception as e:
+            print(f"❌ 调用LLM API时发生错误: {e}")
+            return None
+
+    def decide(self, messages: List[Dict[str, str]],tool_specs:list[tuple[str, Dict[str, Any]]], temperature: float = 0) -> tuple[str, str]:
+        """
+        调用大语言模型进行思考，并返回其响应。
+        native
+        """
+        print(f"🧠 正在调用 {self.model} 模型...")
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=temperature,
+                stream=False,
+                tools=tool_specs
+            )
+            if not response.choices or response.choices[0].message is None:
+                print(f"✅ 大语言模型响应空:{response.choices[0]}")
+                return ""
+            print(f"✅ 大语言模型响应成功:{response.choices[0].message.content}")
+            choice = response.choices[0]
+            content = choice.message.content or ""
+            if not content or not content.strip():
+                print("模型响应内容为空")
+                return ""
+            return content, choice.finish_reason or "stop"
         except Exception as e:
             print(f"❌ 调用LLM API时发生错误: {e}")
             return None

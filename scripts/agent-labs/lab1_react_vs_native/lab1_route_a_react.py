@@ -88,9 +88,6 @@ def prepare():
     )
     return llm_client, tool_registry
 
-def react() -> None:
-    pass
-
 
 def main() -> None:
     llm_client ,tool_registry = prepare()
