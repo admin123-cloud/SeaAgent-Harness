@@ -225,6 +225,7 @@ def main() -> int:
     asyncio.run(check_offline_guards_and_execution())
     if "--live" in sys.argv:
         asyncio.run(check_live_k8s_mcp())
+    asyncio.run(check_live_k8s_mcp())
     print("[PASS] verify_mcp_client 全部离线断言通过")
     return 0
 
