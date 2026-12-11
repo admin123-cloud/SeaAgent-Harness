@@ -3,8 +3,7 @@ from tool_registry import ToolRegistry
 import json
 
 
-def _build_message(request:list) -> list[dict[str, str]]:
-    request_data = [item.model_dump(mode="json") for item in request]
+def _build_init_message(request:str) -> list[dict[str, str]]:
     return [
         # 系统提示词
         {
@@ -15,9 +14,21 @@ def _build_message(request:list) -> list[dict[str, str]]:
         },
         {
             "role": "user",
-            "content": json.dumps(request_data, ensure_ascii=False),
+            "content": request,
         },
     ]
+def convert_to_openai_tools(raw_tools: list[tuple[str, dict]]) -> list[dict]:
+    openai_tools = []
+    for name, spec in raw_tools:
+        openai_tools.append({
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": spec.get("description", ""),
+                "parameters": spec.get("input_schema", {})
+            }
+        })
+    return openai_tools
 
 class RuntimeAgent:
     def __init__(self, llm_client: OpenAiLLMClient, tool_registry: ToolRegistry, max_steps: int = 5):
@@ -30,21 +41,20 @@ class RuntimeAgent:
         """
         运行用户请求的一次问题
         """
-        self.history = []
+        self.history = _build_init_message(question)
         current_step = 0
-        self.history.append(question)
 
         while current_step < self.max_steps:
             current_step += 1
             print(f"---当前case:{id},执行第{current_step}步---")
 
             #1.提示词修改
-            messages = _build_message(self.history)
-            print(f"---case:{id},本轮提示词{messages}")
+
+            print(f"---case:{id},本轮提示词{self.history}")
 
             # 2.调用LLM思考
-            tool_spec = self.tool_registry.list_tool_specs()
-            content, finish_reason = self.llm_client.decide(messages=messages,tool_specs=tool_spec)
+            openai_tools = convert_to_openai_tools(self.tool_registry.list_tool_specs())
+            content, finish_reason = self.llm_client.decide(messages=self.history,tool_specs=openai_tools)
 
             if not content:
                 print("LLM没有正常回复")
