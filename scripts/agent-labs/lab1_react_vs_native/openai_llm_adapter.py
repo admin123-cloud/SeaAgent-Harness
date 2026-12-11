@@ -37,6 +37,7 @@ class OpenAiLLMClient:
                 messages=messages,
                 temperature=temperature,
                 stream=False,
+                stop=["Observation:", "\nObservation:"],
             )
             if not response.choices or response.choices[0].message is None:
                 print(f"✅ 大语言模型响应空:{response.choices[0]}")

@@ -23,22 +23,49 @@ Question: {question}
 History: {history}
 """
 
-
 def _parse_output(text: str) -> tuple[str | None, str | None]:
-    # Thought: 匹配到 Action: 或文本末尾
+    # Thought: 匹配到第一个 Action: 或文本末尾
     thought_match = re.search(r"Thought:\s*(.*?)(?=\nAction:|$)", text, re.DOTALL)
-    # Action: 匹配到文本末尾
-    action_match = re.search(r"Action:\s*(.*?)$", text, re.DOTALL)
+    # Action: 只取到后续 Observation: / Thought: / Action: 之前，防止模型自编后续轮次
+    action_match = re.search(
+        r"Action:\s*(.*?)(?=\n(?:Observation|Thought|Action):|$)",
+        text,
+        re.DOTALL,
+    )
     thought = thought_match.group(1).strip() if thought_match else None
     action = action_match.group(1).strip() if action_match else None
     return thought, action
 
-def _parse_action(action_text: str):
-    """解析Action字符串，提取工具名称和输入。
-    """
-    match = re.match(r"(\w+)\[(.*)\]", action_text, re.DOTALL)
-    if match:
-        return match.group(1), match.group(2)
+
+def _parse_action(action_text: str) -> tuple[str | None, str | None]:
+    """用括号平衡扫描提取第一个完整的 tool_name[{...}]，避免贪婪匹配到后续 Action。"""
+    match = re.match(r"(\w+)\s*\[", action_text)
+    if not match:
+        return None, None
+    tool_name = match.group(1)
+    start = match.end() - 1  # 指向 '['
+
+    depth = 0
+    in_str = False
+    escape = False
+    for i in range(start, len(action_text)):
+        ch = action_text[i]
+        if escape:
+            escape = False
+            continue
+        if ch == "\\" and in_str:
+            escape = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            continue
+        if not in_str:
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+                if depth == 0:
+                    return tool_name, action_text[start + 1 : i].strip()
     return None, None
 
 class ReActAgent:
@@ -113,7 +140,7 @@ class ReActAgent:
             print(f"case:{id}，调用工具{tool_name}:{tool_input},观察: {observation}")
 
             #5.讲历史记录写入历史
-            self.history.append(f"Action:{action}")
+            self.history.append(f"Action:{tool_name}[{tool_input}]")
             self.history.append(f"Observation:{observation}")
 
         print("已到达最大部署，流程终止")
