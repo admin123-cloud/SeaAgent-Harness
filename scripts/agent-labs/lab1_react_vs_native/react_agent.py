@@ -112,7 +112,6 @@ class ReActAgent:
                 print("警告:未能解析出有效Action")
                 break
 
-            #4.执行Action
             # 4. 执行Action
             if action.startswith("Finish"):
                 # 如果是Finish指令，提取最终答案并结束

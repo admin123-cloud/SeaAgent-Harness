@@ -48,7 +48,7 @@ class OpenAiLLMClient:
             print(f"❌ 调用LLM API时发生错误: {e}")
             return None
 
-    def decide(self, messages: List[Dict[str, str]],tool_specs:list[dict], temperature: float = 0) -> tuple[str, str]:
+    def decide(self, messages: List[Dict[str, str]],tool_specs:list[dict], temperature: float = 0) -> tuple[str,list|None, str]:
         """
         调用大语言模型进行思考，并返回其响应。
         native
@@ -64,14 +64,15 @@ class OpenAiLLMClient:
             )
             if not response.choices or response.choices[0].message is None:
                 print(f"✅ 大语言模型响应空:{response.choices[0]}")
-                return "",""
-            print(f"✅ 大语言模型响应成功:{response.choices[0].message.content}")
+                return "","",""
+            print(f"✅ 大语言模型响应成功:{response.choices[0].message.content},结束原因是{response.choices[0].finish_reason}")
             choice = response.choices[0]
             content = choice.message.content or ""
+            tool_calls = choice.message.tool_calls
             if not content or not content.strip():
                 print("模型响应内容为空")
-                return "",""
-            return content, choice.finish_reason or "stop"
+                #return "","",""
+            return content, tool_calls,choice.finish_reason or "stop"
         except Exception as e:
             print(f"❌ 调用LLM API时发生错误: {e}")
-            return "",""
+            return "","",""
