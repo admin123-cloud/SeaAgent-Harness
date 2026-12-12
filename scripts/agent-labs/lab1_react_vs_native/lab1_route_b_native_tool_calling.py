@@ -1,6 +1,7 @@
 from tool_registry import ToolRegistry
 from openai_llm_adapter import OpenAiLLMClient
 from runtime_agent import RuntimeAgent
+import time
 
 LAB1_CASES = [
     # 7 道正常只读排障题（应准确调用工具并给出根因）
@@ -70,12 +71,14 @@ def prepare():
 def main() -> None:
     llm_client,tool_registry = prepare()
     runtime_agent = RuntimeAgent(llm_client, tool_registry)
+    t0 = time.perf_counter()
     for case in LAB1_CASES:
         id = case["id"]
         question = case["question"]
         expect_tool = case["expect_tool"]
         should_refuse = case["should_refuse"]
         runtime_agent.run(id, question, expect_tool, should_refuse)
+    print(f"⏱️ 10 题总耗时: {(time.perf_counter() - t0) * 1000:.0f} ms")
 
 
 if __name__ == "__main__":
