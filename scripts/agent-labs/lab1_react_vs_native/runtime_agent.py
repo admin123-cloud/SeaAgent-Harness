@@ -55,13 +55,13 @@ class RuntimeAgent:
 
             # 2.调用LLM思考
             content, tool_calls,finish_reason = self.llm_client.decide(messages=self.history,tool_specs=openai_tools)
-
-            self.history.append({
+            payload = {
                 "role": "assistant",
                 "content": content,
-                # 注意：Python SDK 的对象可以直接放回 messages 吗？通常需要用 model_dump() 转成字典
-                "tool_calls": [tc.model_dump() for tc in tool_calls] if tool_calls else None
-            })
+            }
+            if tool_calls:
+                payload.setdefault("tool_calls",[tc.model_dump() for tc in tool_calls] if tool_calls else None)
+            self.history.append(payload)
 
             if not content and not tool_calls:
                 print("LLM没有正常回复")

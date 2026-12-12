@@ -1,7 +1,7 @@
 import re
 
 from openai_llm_adapter import OpenAiLLMClient
-from tool_registry import ToolRegistry
+from tool_registry import ToolRegistry,execute
 
 # ReAct 提示词模板
 REACT_PROMPT_TEMPLATE = """
@@ -81,6 +81,7 @@ class ReActAgent:
         """
         self.history = []
         current_step = 0
+        tool_errors = 0
 
         while current_step < self.max_steps:
             current_step += 1
@@ -131,11 +132,15 @@ class ReActAgent:
             tool_name, tool_input = _parse_action(action)
             if not tool_name or not tool_input:
                 # ... 处理无效Action格式 ...
+                self.history.append(f"工具调用动作解析失败:{action}]")
+                tool_errors += 1
+                if tool_errors >= 5:
+                    break
                 continue
 
             print(f"🎬 case:{id}，行动预期工具{expect_tool}: {tool_name}[{tool_input}]")
 
-            observation = self.tool_registry.execute(tool_name,tool_input)
+            observation = execute(tool_name,tool_input)
             print(f"case:{id}，调用工具{tool_name}:{tool_input},观察: {observation}")
 
             #5.讲历史记录写入历史

@@ -6,6 +6,23 @@ from typing import List, Dict,Any
 # 加载 .env 文件中的环境变量
 load_dotenv()
 
+
+def tracker_token(response):
+    if not response or not response.usage:
+        print("⚠️ 本次响应没有返回 usage 数据")
+        return None
+    usage = response.usage
+    prompt_tokens = usage.prompt_tokens
+    completion_tokens = usage.completion_tokens
+    total_tokens = usage.total_tokens
+
+    print(f"📊 Token 统计: 提示词: {prompt_tokens} | 生成: {completion_tokens} | 总计: {total_tokens}")
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens
+    }
+
 class OpenAiLLMClient:
     """
     为lab1定制 "Agents" 哭护短
@@ -39,6 +56,7 @@ class OpenAiLLMClient:
                 stream=False,
                 stop=["Observation:", "\nObservation:"],
             )
+            tracker_token(response)
             if not response.choices or response.choices[0].message is None:
                 print(f"✅ 大语言模型响应空:{response.choices[0]}")
                 return ""
@@ -62,6 +80,7 @@ class OpenAiLLMClient:
                 stream=False,
                 tools=tool_specs
             )
+            tracker_token(response)
             if not response.choices or response.choices[0].message is None:
                 print(f"✅ 大语言模型响应空:{response.choices[0]}")
                 return "","",""
