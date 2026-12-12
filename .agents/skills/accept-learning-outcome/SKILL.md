@@ -36,7 +36,11 @@ description: >-
 
 ### 补充：AI Learning OS 实时问答与 `qa_watcher.py` 操作规程
 - 挂起监听：`python F:\Projects\ai-learning-os\qa_watcher.py watch --interval 1.5`（以 `WaitMsBeforeAsync: 500`、`IsDaemon: false` 后台运行，收到任务通知后再处理，勿轮询）。
-- 发送答疑回复：将回复写入会话 `scratch/*.md` 后执行 `python F:\Projects\ai-learning-os\qa_watcher.py reply --thread-id <id> --file <reply.md> --tags "标签1,标签2"`，回复成功后**立刻重新挂起 `watch`**（工作台 `renderMd` 支持 GFM 表格与 `<br>` 换行）。
+- 发送答疑回复：将回复写入会话 `scratch/*.md` 后执行 `python F:\Projects\ai-learning-os\qa_watcher.py reply --thread-id <id> --file <reply.md> --tags "标签1,标签2"`。
+- **8 事件 / 12 小时自动换班（防跨天缓存失效重算）**：
+  - `reply` 与 `verdict` 会自动累加 `F:\Projects\ai-learning-os\data\qa_shift_state.json` 计数并在输出 JSON 中附带 `shiftProgress`（默认 `maxEvents=8`、`maxHours=12.0`）。
+  - 一旦 `shiftProgress.rotateRequired == true`（或 `watch` 输出 `SHIFT_ROTATE_REQUIRED`），值守子代理必须**停止重挂 `watch`**，立即向轻主控发送简短交接摘要；由轻主控 `manage_subagents(kill)` 旧班次、执行 `qa_watcher.py shift-reset --shift-id <N+1>` 并重新 `invoke_subagent(..., Model="flash")` 起下一班。
+  - 若 `rotateRequired` 为 `false`，才继续重新挂起 `watch`。
 
 ### 第二阶段：裁定、学习块结案总结与回写（用户答完追问后执行）
 4. **给出明确 3 档裁定 + 学习块结案总结**：

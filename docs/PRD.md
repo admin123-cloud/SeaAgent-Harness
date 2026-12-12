@@ -7,7 +7,7 @@
 | 产品 | SRE Agent |
 | 版本 | V0.1 基础层 |
 | 状态 | Draft / SDD Baseline |
-| 日期 | 2026-11-09 |
+| 日期 | 2026-12-12 |
 | 目标用户 | SRE、平台工程师、应用开发者 |
 | 关联任务 | [implementation.md](task/implementation.md) |
 
@@ -34,7 +34,7 @@ SRE Agent 需要提供一个模型无关的、可追踪的诊断运行时：通�
 | 阶段 | 能力目标 | 当前状态 | 主要产出 |
 | --- | --- | --- | --- |
 | 第一阶段：大模型调用 | 让 Agent 能稳定调用大模型并获得结构化决策 | `IN_PROGRESS` | `LLMAdapter`、模型配置、结构化请求/响应、超时与错误处理 |
-| 第二阶段：Skill/MCP 工具扩展 | 让大模型获得查询、定位根因、实施修复和验证的工具能力 | `TODO` | Skill 注册、MCP Client、工具策略、诊断/修复/验证闭环 |
+| 第二阶段：Skill/MCP 工具扩展 | 让大模型获得查询、定位根因、实施修复和验证的工具能力 | `IN_PROGRESS` | Skill 注册、MCP Client、工具策略、诊断/修复/验证闭环 |
 | 第三阶段：知识库与历史记忆 | 让大模型能够使用知识库、历史聊天和历史事件积累 | `TODO` | 知识检索、会话历史、Incident 摘要、记忆写入与召回策略 |
 | 第四阶段：OODA + ReAct | 用 OODA 管理外层闭环，用 ReAct 驱动内层工具执行 | `TODO` | Observe/Orient/Decide/Act 外层循环、受限 ReAct 执行器、停止与升级条件 |
 | 第五阶段：持续积累与纠偏 | 根据结果、反馈和失败案例持续改进定位与修复能力 | `TODO` | 反馈采集、评估集、错误分类、Skill/知识/提示词版本化和回归机制 |
@@ -373,6 +373,7 @@ V0.1 基础层完成需要同时满足：
 - 2026-11-05：练手环境为专用测试集群（原生 Kubernetes 1.32.x），允许制造故障；Agent 仍使用专用只读账号，不使用管理员凭据。
 - 2026-11-16（取代 2026-11-09 的 `httpx` 直连决策）：Kubernetes 能力经 MCP client 接入开源 server（选型 `containers/kubernetes-mcp-server`，本地固定版本部署，stdio 传输），Harness 不再手写 Kubernetes 接口；Harness 负责工具抽象（来源 `builtin|mcp`）、白名单、工具定义哈希基线、参数校验、结果脱敏与摘要；运行时自生成工具不在当前计划内，仅保留来源 `generated` 的预留且默认不可信；V0.1 只读，由集群 RBAC、server 护栏、Harness 白名单三层保证；仍仅支持 Bearer token 的专用只读账号，不自动降级为 SSH 后执行 kubectl；多集群目标管理由 SDD-016 承担，模型只见目标别名（FR-002、FR-018，SDD-015）。2026-11-09 的 `K8sReadClient` 手写客户端作为方向调整前的产物保留，不再扩展。
 - 2026-11-05：LLM 适配器暂不抽象多协议、不引入 `ProviderProfile` 或工厂，当前只保留 OpenAI 兼容协议；格式纠错重试属于第一阶段收尾（SDD-014）。
+- 2026-12-12（保 A 档、瘦身 B 档）：优先推进核心 Agent/RAG 求职高价值链路（MCP 白名单与哈希基线、结果脱敏 `15.2`、防间接提示词注入、路径沙箱、诊断闭环、评测与 RAG）；`15.1c` 的 `insecure-skip-tls-verify` 扫描、`15.1b` 的 `Host`/`Origin` 防 DNS Rebinding 校验以及 `SDD-016` 完整加密凭据库后置为可选加固项，不阻塞主线进度。
 
 ### 待决策问题
 
