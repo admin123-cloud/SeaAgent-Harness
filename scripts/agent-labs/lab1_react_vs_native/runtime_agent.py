@@ -63,7 +63,7 @@ class RuntimeAgent:
                 "tool_calls": [tc.model_dump() for tc in tool_calls] if tool_calls else None
             })
 
-            if not content:
+            if not content and not tool_calls:
                 print("LLM没有正常回复")
                 break
 
