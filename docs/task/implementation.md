@@ -606,7 +606,7 @@ Kubernetes 访问形态（用户同意首选 A；备选的比较保留如下）�
 > 2026-12-12 起的当前执行顺序（对齐 AI Learning OS V6 `W2` 课表，优先于下方历史条目）：
 >
 > 1. **已完成前置**：W1 全部收官（`15.0`、`15.1a` 已 `DONE`，U1a 补考 `8.0/10`）；`w2-01`（Lab1：原生 `tool_calls` vs 文本 ReAct 10 题对比实验，`47b9eec`，验收 `8.2/10`）；
-> 2. **当前执行 `SDD-015`**：`15.1c`（`w2-02`：`config/mcp_settings.py` 配置门禁与 `bootstrap.py` 校验）→ `15.1b`（`w2-04`/`w2-05`：Web 连接页与本地只读 `kubernetes-mcp-server` 真集群联调）→ W3 `15.2` 脱敏（结果管道）→ **第一轮 CrashLoop 演练** → `15.4`～`15.7` → `15.8`；
+> 2. **当前执行 `SDD-015`**：`15.1c`（`w2-02`：`config/mcp_settings.py` 配置门禁与 `bootstrap.py` 校验）→ `15.1b`（`w2-04`/`w2-05`：Web 连接页与本地只读 `kubernetes-mcp-server` 真集群联调）→ W3 前置：**`OpenAICompatibleLLMAdapter` 升级原生 `tools` / `tool_calls`** → W3 `15.2` 脱敏（结果管道）→ **第一轮 CrashLoop 演练** → `15.4`～`15.7` → `15.8`；
 > 3. **阶段一遗留并行/穿插**：`SDD-014` 的 `14.4b`（`--runs` 与 jsonl）与汇总（`14.4c`）、`14.5` 延后到演练前后按需收口；
 > 4. **后续按需后置（B 档加固）**：`SDD-016` 凭据库与连接目标、`SDD-017` 服务器只读诊断工具、`15.1c` 的 TLS 文本扫描及 `15.1b` 的 `Host`/`Origin` 防护，均延后至知识库/RAG/评测/LangGraph 核心主线跑通后再按需补齐。
 >
@@ -663,6 +663,7 @@ Kubernetes 访问形态（用户同意首选 A；备选的比较保留如下）�
 | 2026-12-02 | SDD-015 | 15.1a 正式转 `DONE`（完成 `w1-06` 准入治理最小版，提交 `1d9c123` + `484ebc0`，工作台 `acc-20261202-001` 验收 `8.4/10` 通过）：新增 `src/tools/mcp_guard.py`（`compute_tool_fingerprint` 规范化 JSON SHA256 前 16 位 + `verify_mcp_tool` 白名单与 `hmac.compare_digest` 校验）、在 `MCPStdioAdapter.list_tool_specs` 接入原始 `input_schema` 准入守卫与脱敏 `audit_events`、新增 `src/scripts/verify_mcp_guard.py` | 本机全包导入、`verify_mcp_guard`、`verify_mcp_client`、`verify_registry`、`verify_runtime --offline` 全部 5/5 退出码 0；包依赖方向扫描 0 违规；未实跑 `--live` 真 K8s 进程准入与 `ruff`（本机未装），留待 `15.1b` 联调补齐 |
 | 2026-12-12 | 文档同步 & W2-01 | 跟随 AI Learning OS 进度更新至 `w2-02`：SDD-015 与阶段二状态同步为 `IN_PROGRESS`、`15.1c` 标记 `IN_PROGRESS`、`current date` 刷新为 `2026-12-12`；补记 `w2-01`（Lab1 对比实验，提交 `47b9eec`，验收 `8.2/10`）：10 题实测文本 ReAct `10,316 tokens / 60.1s` vs 原生 `tool_calls` `21,609 tokens / 88.3s`（仅实验脚本，未改 `src/`） | 已同步 `docs/PRD.md` §1 日期与 §4 阶段二状态；`src/` 业务代码未改动 |
 | 2026-12-12 | 策略裁定 | 用户确认「保 A 档、瘦身 B 档」策略：保留 MCP 白名单/哈希基线、三层只读、结果脱敏(`15.2`)、防间接注入、路径沙箱与 RAG 前置权限过滤；将 `15.1c` 的 `insecure-skip-tls-verify` 扫描、`15.1b` 的 `Host`/`Origin` 校验与 `SDD-016` 加密凭据库列为可选/后置加固项 | 已同步更新 `docs/PRD.md` §12、`docs/task/implementation.md` 与 `ai-learning-os/data/curriculum.json` |
+| 2026-12-12 | 排期确认 | 确认先完成 W2（`15.1c`/`15.1b`/文件知识库），将 `OpenAICompatibleLLMAdapter` 从文本 JSON 迁移至原生 `tools` + `tool_calls` 排入 W3 前半周（衔接 U3 结构化输出三层对比与 `Lab3`/真集群演练） | 已同步 `implementation.md` §7 与 `curriculum.json` W3 规划 |
 
 ## 9. 阻塞与风险
 
