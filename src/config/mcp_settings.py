@@ -1,4 +1,3 @@
-from pathlib import Path
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,22 +13,41 @@ class MCPSettings(BaseSettings):
     mcp_args:str|None = None
     # k8s配置文件
     mcp_kubeconfig_path:str|None = None
+    # hash基线
+    mcp_baseline_hashes_path:str | None = None
 
     # 可选字段
     mcp_allowed_tools: str | None = None
     k8s_allowed_namespaces:str | None = None
-    mcp_baseline_hashes_path:str | None = None
-
-
-    # TODO 1: 定义可选/必填配置字段（mcp_allowed_tools, k8s_allowed_namespaces, mcp_baseline_hashes_path 等）
-    # TODO 2: @model_validator(mode="after") 检查：若全部核心字段都为空则返回全空状态（由 load_mcp_settings 转成 None）；若仅部分填写 -> raise ValueError("MCP 配置不完整: ...")
 
     @model_validator(mode="after")
     def validator_param(self):
-        pass
+        core = {
+            "mcp_command": self.mcp_command,
+            "mcp_args": self.mcp_args,
+            "mcp_kubeconfig_path": self.mcp_kubeconfig_path,
+            "mcp_baseline_hashes_path": self.mcp_baseline_hashes_path,
+        }
+        filled = [k for k, v in core.items() if v not in (None, "")]
+        # 全空：合法（未启用），交给 load_mcp_settings 转 None
+        if not filled:
+            return self
+
+        # 部分填写：fail-closed，直接拒绝
+        if len(filled) < len(core):
+            missing = [k for k in core if k not in filled]
+            raise ValueError(f"MCP 核心配置不完整，缺少: {missing}")
+
+        # 核心齐全，校验可选项（fail-closed：缺就拒绝）
+        if not self.mcp_allowed_tools or not self.k8s_allowed_namespaces:
+            raise ValueError("MCP 配置不完整: 检查允许启动工具和允许使用的工作空间")
+
+        return self
 
 
 def load_mcp_settings() -> MCPSettings | None:
-    # TODO: 实例化 MCPSettings，若未启用/全未配则返回 None，否则返回实例
-    # 字段由 pydantic-settings 从环境变量 / .env 读取，类型检查器看不到
-    return MCPSettings()  # pyright: ignore[reportCallIssue]
+    s = MCPSettings()
+    core = (s.mcp_command, s.mcp_args, s.mcp_kubeconfig_path, s.mcp_baseline_hashes_path)
+    if all(v in (None, "") for v in core):
+        return None            # 唯一合法的"未启用"
+    return s

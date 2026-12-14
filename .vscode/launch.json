@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Lab1 Route A (ReAct, package mode)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "lab1_react_vs_native.lab1_route_a_react",
+      "cwd": "${workspaceFolder}/scripts/agent-labs",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    }
+  ]
+}
