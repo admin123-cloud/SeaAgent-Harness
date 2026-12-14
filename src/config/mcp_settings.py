@@ -14,20 +14,22 @@ class MCPSettings(BaseSettings):
     mcp_command:str |None = None
     # k8s配置文件
     mcp_kubeconfig_path:str|None = None
-    mcp_allowed_tools: tuple  | None = None
-    k8s_allowed_namespaces:tuple  | None = None
+    mcp_allowed_tools: tuple[str, ...] | None  = None
+    k8s_allowed_namespaces: tuple[str, ...] | None = None
 
     # 可选字段
     # exe启动参数
-    mcp_args:tuple |None = None
+    mcp_args: tuple[str, ...] | None = None
     # hash基线
-    mcp_baseline_hashes_path:str | None = None
+    mcp_baseline_hashes_path: str | None = None
 
     @field_validator("mcp_allowed_tools", "k8s_allowed_namespaces", "mcp_args", mode="before")
     @classmethod
     def set_param(cls, v, info: ValidationInfo):
         if v is None:
             return None  # 未配置：保持 None，别变成 ()
+        if isinstance(v, str) and not v.strip():
+            return None
         if isinstance(v, str):
             parts = tuple(p.strip() for p in v.split(",") if p.strip())
         elif isinstance(v, (list, tuple)):
