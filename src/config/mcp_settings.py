@@ -1,5 +1,5 @@
 from pathlib import Path
-from pydantic import model_validator
+from pydantic import model_validator, field_validator,ValidationInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 _UNSET = object()
 
@@ -7,20 +7,36 @@ class MCPSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
+        str_strip_whitespace=True
     )
     # 二进制执行路径
     mcp_command:str |None = None
     # k8s配置文件
     mcp_kubeconfig_path:str|None = None
-    mcp_allowed_tools: str | None = None
-    k8s_allowed_namespaces:str | None = None
+    mcp_allowed_tools: tuple  | None = None
+    k8s_allowed_namespaces:tuple  | None = None
 
     # 可选字段
     # exe启动参数
-    mcp_args:str|None = None
+    mcp_args:tuple |None = None
     # hash基线
     mcp_baseline_hashes_path:str | None = None
+
+    @field_validator("mcp_allowed_tools", "k8s_allowed_namespaces", "mcp_args", mode="before")
+    @classmethod
+    def set_param(cls, v, info: ValidationInfo):
+        if v is None:
+            return None  # 未配置：保持 None，别变成 ()
+        if isinstance(v, str):
+            parts = tuple(p.strip() for p in v.split(",") if p.strip())
+        elif isinstance(v, (list, tuple)):
+            parts = tuple(str(p).strip() for p in v if str(p).strip())  # 允许代码/测试直接传序列
+        else:
+            return v  # 交给 pydantic 报类型错
+        if not parts:
+            raise ValueError(f"{info.field_name}: 逗号分隔后没有任何非空项")
+        return parts
 
 
     @model_validator(mode="after")
@@ -31,20 +47,24 @@ class MCPSettings(BaseSettings):
             "mcp_allowed_tools": self.mcp_allowed_tools,
             "k8s_allowed_namespaces": self.k8s_allowed_namespaces,
         }
+        all = {
+            "mcp_command": self.mcp_command,
+            "mcp_kubeconfig_path": self.mcp_kubeconfig_path,
+            "mcp_allowed_tools": self.mcp_allowed_tools,
+            "k8s_allowed_namespaces": self.k8s_allowed_namespaces,
+            "mcp_args": self.mcp_args,
+            "mcp_baseline_hashes_path": self.mcp_baseline_hashes_path
+        }
 
-        filled = [k for k, v in core.items() if v not in (None, "")]
-        # 全空：合法（未启用），交给 load_mcp_settings 转 None
-        if not filled:
+        unset = [k for k, v in all.items() if v in (None, "")]
+        # step1 6个参数全部未启用 返回None
+        if  len(unset) == 6:
             return self
 
-        # 部分填写：fail-closed，直接拒绝
-        if len(filled) < len(core):
-            missing = [k for k in core if k not in filled]
-            raise ValueError(f"MCP 核心配置不完整，缺少: {missing}")
-
-        # 核心齐全，校验可选项（fail-closed：缺就拒绝）
-        # if not self.mcp_args or not self.mcp_baseline_hashes_path:
-        #     raise ValueError("MCP 配置不完整: 检查允许启动工具和允许使用的工作空间")
+        # step2 只要有1个带了配置  就要检查核心4项非空
+        missing  = [k for k, v in core.items() if v in (None, "")]
+        if missing :
+            raise ValueError(f"MCP 核心配置不完整，缺少: {missing }")
 
         return self
 
