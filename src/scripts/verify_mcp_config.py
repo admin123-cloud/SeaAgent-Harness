@@ -45,7 +45,7 @@ def main() -> None:
 
         # 1. 全未配置 -> 返回 None
         with patched_env({}):
-            expect(load_mcp_settings(env_file=None) is None, "未配置时必须返回 None")
+            expect(load_mcp_settings() is None, "未配置时必须返回 None")
 
         # 2. 半残配置（有 command 无 kubeconfig/whitelist）-> 启动失败且不泄露 token
         with patched_env({"MCP_COMMAND": "kubernetes-mcp-server.exe"}):
