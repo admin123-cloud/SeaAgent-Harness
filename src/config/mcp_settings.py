@@ -1,5 +1,7 @@
+from pathlib import Path
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+_UNSET = object()
 
 class MCPSettings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -47,8 +49,8 @@ class MCPSettings(BaseSettings):
         return self
 
 
-def load_mcp_settings() -> MCPSettings | None:
-    s = MCPSettings()
+def load_mcp_settings(env_file: str | Path | None = _UNSET) -> MCPSettings | None:
+    s = MCPSettings() if env_file is _UNSET else MCPSettings(_env_file=env_file)
     core = (s.mcp_command, s.mcp_kubeconfig_path, s.mcp_allowed_tools, s.k8s_allowed_namespaces)
     if all(v in (None, "") for v in core):
         return None            # 唯一合法的"未启用"

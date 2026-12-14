@@ -45,12 +45,12 @@ def main() -> None:
 
         # 1. 全未配置 -> 返回 None
         with patched_env({}):
-            expect(load_mcp_settings() is None, "未配置时必须返回 None")
+            expect(load_mcp_settings(env_file=None) is None, "未配置时必须返回 None")
 
         # 2. 半残配置（有 command 无 kubeconfig/whitelist）-> 启动失败且不泄露 token
         with patched_env({"MCP_COMMAND": "kubernetes-mcp-server.exe"}):
             try:
-                load_mcp_settings()
+                load_mcp_settings(env_file=None)
                 raise AssertionError("半残配置必须抛 ValueError")
             except ValueError as exc:
                 expect("FAKE_SA_TOKEN_DO_NOT_LEAK_9988" not in str(exc), "异常泄露了 token")
@@ -62,7 +62,7 @@ def main() -> None:
             "MCP_ALLOWED_TOOLS": "pods_list_in_namespace,pods_get",
             "K8S_ALLOWED_NAMESPACES": "sre-drill,default",
         }):
-            cfg = load_mcp_settings()
+            cfg = load_mcp_settings(env_file=None)
             expect(cfg is not None, "合法配置不应返回 None")
     print("verify_mcp_config: ALL CHECKS PASSED")
 
