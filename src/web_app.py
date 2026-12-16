@@ -1,10 +1,3 @@
-"""本地 SRE 事件工作台。
-
-启动：python -m web_app
-页面只使用标准库 HTTP 服务，事件和过程记录复用 SQLite 仓储。
-"""
-
-from __future__ import annotations
 import re
 import asyncio
 import json
@@ -15,7 +8,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from uuid import uuid4
-from contextlib import contextmanager
 from pydantic import ValidationError
 from collections.abc import Callable
 from agent import AgentRuntime
@@ -45,24 +37,6 @@ _BIN = _ROOT / ".sre-agent-data" / "bin" / "kubernetes-mcp-server-windows-amd64.
 
 # K8s namespace 校验正则
 NAMESPACE_PATTERN = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
-
-@contextmanager
-def patched_env(updates: dict[str, str | None]):
-    keys = ["MCP_COMMAND", "MCP_ARGS", "MCP_KUBECONFIG_PATH", "MCP_ALLOWED_TOOLS", "K8S_ALLOWED_NAMESPACES"]
-    backup = {k: os.environ.get(k) for k in keys}
-    try:
-        for k in keys:
-            os.environ.pop(k, None)
-        for k, v in updates.items():
-            if v is not None:
-                os.environ[k] = v
-        yield
-    finally:
-        for k, old in backup.items():
-            if old is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = old
 
 class SREWebApp:
     def __init__(self) -> None:
@@ -149,9 +123,13 @@ class SREWebApp:
 
             adapter = MCPStdioAdapter(cfg)
 
-            return asyncio.run(
+            pods =  asyncio.run(
                 self.connect_and_list(adapter)
             )
+            return {
+                "ok": True, "error_category": None, "namespace": namespace,
+                "pod_count": len(pods), "pods": pods
+            }
         except MCPConnectionError:
             return {
                 "ok": False, "error_category": "connection_error", "message": "MCP 服务连接失败",

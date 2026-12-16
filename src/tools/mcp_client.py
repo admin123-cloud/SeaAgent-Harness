@@ -60,7 +60,7 @@ class MCPStdioAdapter:
             env=safe_env,
         )
 
-    async def  connect(self) -> None:
+    async def connect(self) -> None:
         # T1 防止重复 connect
         if self._session is None:
             params =self._get_stdio_env()
