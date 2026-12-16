@@ -9,9 +9,9 @@
 | 项目 | SRE Agent |
 | 规范方式 | SDD（Specification-Driven Development） |
 | 当前版本 | V0.1 基础层 |
-| 当前日期 | 2026-12-14 |
+| 当前日期 | 2026-12-16 |
 | 总体状态 | `IN_PROGRESS` |
-| 当前主线 | 阶段二切片一（SDD-015）：`15.0`/`15.1a`/`15.1c`（`w2-02`）已 `DONE` → 下一步进入 `w2-03`（上下文工程）与 `15.1b`（`w2-04`/`w2-05`：Web 连接面板与真集群只读联调） |
+| 当前主线 | 阶段二切片一（SDD-015）：`15.0`/`15.1a`/`15.1c`（`w2-02`）与 `w2-03` 已 `DONE` → 推进 `15.1b`（`w2-04` Web 连接页后端与离线自检 → `w2-05` 真集群只读联调） |
 
 ## 2. 状态与更新规则
 
@@ -316,7 +316,7 @@
 | --- | --- | --- | --- |
 | 15.0 | 设计评审：Kubernetes 访问形态 2026-11-09 裁定为 `httpx` 直连，2026-11-16 被 MCP 方向取代（见“选型记录”）；专用只读账号与 RBAC 已于 2026-11-13 创建并验证（见验证记录）；token 签发随 15.1b 进行，不再用 `curl.exe` 模拟 | 本文档 | `DONE` |
 | 15.1a | Tool 抽象与 MCP 适配：在现有 `ToolSpec`/`ToolRegistry` 上增加来源（`builtin` / `mcp`，预留 `generated` 但不实现，默认不受信）、风险等级、名称前缀（当前代码采用 `mcp__<server>__<tool>`，≤64 字符）和重名拒绝，并移除 `input_model` 统一收敛为必填 `input_schema`（`to_input_schema` 深拷贝，入口做零依赖 Schema 校验）；MCP stdio 适配（拉起子进程、`initialize`、`list_tools`、转成注册表条目、`call_tool` 结果转 `ToolResult`，`AsyncExitStack` 管生命周期）；白名单与工具定义哈希基线的最小版（白名单外不可调用，描述或 schema 变化即拒绝注册）；失败映射为固定文案的异常，不含 token 和 server 原文；字段设计在开始前评审 | `tools/registry.py`、`skills/read_skill.py`、`agent/runtime.py`、`model/errors/tool_errors.py`、`tools/mcp_client.py`、`tools/mcp_guard.py`、`scripts/verify_registry.py`、`scripts/verify_mcp_client.py`、`scripts/verify_mcp_guard.py` | `DONE` |
-| 15.1b | 选定并在本地拉起开源 K8s MCP server（只读配置，见“选型记录”）；连接页面（用户 2026-11-13 提出，替代 curl 验证）：Web 工作台增加“MCP 服务连接”表单（kubeconfig 路径或 token 文件）和“测试连接”按钮，测试经 MCP 调用一次只读的 `pods_list_in_namespace`；后端只返回成功或失败及错误类别，不回显 token；结果只显示给操作者，不经过模型；凭据暂存 `.sre-agent-data/secrets/`（过渡方案）；*（2026-12-12 瘦身：`Host`/`Origin` 防 DNS Rebinding 校验列为可选/后置加固，不阻塞主线）* | `web_app.py`、`config/` | `TODO` |
+| 15.1b | 选定并在本地拉起开源 K8s MCP server（只读配置，见“选型记录”）；连接页面（用户 2026-11-13 提出，替代 curl 验证）：Web 工作台增加“MCP 服务连接”表单（默认 `.sre-agent-data/secrets/kubeconfig.yaml` 路径）和“测试连接”按钮，测试经 MCP 调用一次只读的 `pods_list_in_namespace`；后端只返回成功或失败及错误类别，不回显 token；结果只显示给操作者，不经过模型与 `IncidentRepository`；凭据暂存 `.sre-agent-data/secrets/`（过渡方案，远端文本录入与主机凭据归入后置 `SDD-016`）；*（2026-12-12 瘦身：`Host`/`Origin` 防 DNS Rebinding 校验列为可选/后置加固，不阻塞主线）* | `src/web/`、`src/web_app.py`、`src/scripts/verify_web_mcp.py` | `IN_PROGRESS` |
 | 15.1c | 配置读取：MCP server 声明（命令、参数、环境变量、kubeconfig 路径）、工具白名单、`K8S_ALLOWED_NAMESPACES`；未配置则不注册 K8s 工具；只配置了一部分则启动失败（Fail-Closed）；*（2026-12-12 瘦身：`kubeconfig` 扫描 `insecure-skip-tls-verify` 列为可选/后置加固，不阻塞主线）* | `config/mcp_settings.py`、`config/__init__.py`、`bootstrap.py`、`scripts/verify_mcp_config.py` | `DONE` |
 | 15.2 | 输出脱敏模块（做成结果管道的一个阶段，含截断）：模式脱敏和“已知秘密精确匹配”两层，接入 `ToolRegistry.execute`，使内置工具和 MCP 工具都无法绕过 | `tools/redaction.py`、`tools/registry.py` | `TODO` |
 | 15.3 | ~~`k8s_list_pods`~~ 取消：用 MCP 的 `pods_list_in_namespace`，经 15.1a 白名单暴露（2026-11-16） | — | `CANCELLED` |
@@ -665,6 +665,7 @@ Kubernetes 访问形态（用户同意首选 A；备选的比较保留如下）�
 | 2026-12-12 | 策略裁定 | 用户确认「保 A 档、瘦身 B 档」策略：保留 MCP 白名单/哈希基线、三层只读、结果脱敏(`15.2`)、防间接注入、路径沙箱与 RAG 前置权限过滤；将 `15.1c` 的 `insecure-skip-tls-verify` 扫描、`15.1b` 的 `Host`/`Origin` 校验与 `SDD-016` 加密凭据库列为可选/后置加固项 | 已同步更新 `docs/PRD.md` §12、`docs/task/implementation.md` 与 `ai-learning-os/data/curriculum.json` |
 | 2026-12-12 | 排期确认 | 确认先完成 W2（`15.1c`/`15.1b`/文件知识库），将 `OpenAICompatibleLLMAdapter` 从文本 JSON 迁移至原生 `tools` + `tool_calls` 排入 W3 前半周（衔接 U3 结构化输出三层对比与 `Lab3`/真集群演练） | 已同步 `implementation.md` §7 与 `curriculum.json` W3 规划 |
 | 2026-12-14 | SDD-015 / 15.1c | `15.1c` 正式转 `DONE`（`w2-02` 提交 `e0361b1`，工作台 `acc-20261214-001` 验收 `8.1/10` 通过）：新增 `src/config/mcp_settings.py`（`MCPSettings` 6 字段全空判未启用、核心 4 项半残 Fail-Closed 校验、逗号转 `tuple[str, ...]`、`_env_file` 测试隔离）、`src/config/__init__.py` 导出、`src/bootstrap.py` 注入 `AgentDeps.mcp_settings`、`src/scripts/verify_mcp_config.py` | 本机实测 `verify_mcp_config`（`ALL CHECKS PASSED`）、全包导入（`IMPORT_OK`）、AST 依赖方向扫描（0 违规）及 4 组边界用例全通过；本机未装 `ruff`，且本机 `.env` 缺 `MCP_ALLOWED_TOOLS` 触发预期 Fail-Closed 拦截（`verify_runtime --offline` 由学员侧完整 `.env` 实跑通过） |
+| 2026-12-16 | SDD-015 / 15.1b | 按学员重构后的 `src/web/` 结构对齐 `15.1b` 前半（`w2-04`）文档与前端默认路径：`15.1b` 转 `IN_PROGRESS`；`src/web/index.html` 默认填入 `.sre-agent-data/secrets/kubeconfig.yaml`；明确远端多集群文本录入与主机凭据存储统一归入后置 `SDD-016`；后端 `src/web_app.py` 与 `src/scripts/verify_web_mcp.py` 留给学员亲自实现 | 仅更新文档与前端默认路径，后端业务代码已保持学员自主实现边界 |
 
 ## 9. 阻塞与风险
 
