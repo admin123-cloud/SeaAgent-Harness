@@ -36,6 +36,7 @@ only-include = [
   "src/skills",
   "src/tools",
   "src/main.py",
+  "src/web",
   "src/web_app.py",
 ]
 sources = ["src"]

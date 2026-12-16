@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SRE Agent 工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <div class="brand">SRE Agent 工作台<small>按事件保留完整定位过程</small></div>
+      <button class="new" id="new-btn">＋ 新建事件</button>
+      <button class="mcp-btn" id="mcp-btn" type="button">
+        <span>🔌 MCP 服务连接</span>
+        <span class="mcp-dot" id="mcp-dot" title="未测试"></span>
+      </button>
+      <div id="incident-list"></div>
+    </aside>
+    <main>
+      <div class="topbar">
+        <div>
+          <h1 id="page-title">选择一个事件开始</h1>
+          <div class="id" id="page-id"></div>
+        </div>
+        <button class="delete" id="delete-btn" hidden>删除事件</button>
+      </div>
+      <div class="layout">
+        <section class="workspace" id="workspace">
+          <div class="empty">
+            <div><strong>还没有打开事件</strong>从左侧新建或选择一个 SRE 事件</div>
+          </div>
+        </section>
+        <section class="side">
+          <div class="panel">
+            <h3 class="section-title">处理状态</h3>
+            <div id="incident-meta">选择事件后显示</div>
+          </div>
+          <div class="panel">
+            <h3 class="section-title">Agent 处理过程</h3>
+            <div class="timeline" id="timeline">
+              <div style="font-size:12px;color:#94a3b8">暂无过程记录</div>
+            </div>
+          </div>
+          <div class="panel">
+            <h3 class="section-title">证据</h3>
+            <div id="evidence-list">
+              <div style="font-size:12px;color:#94a3b8">暂无证据</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal hidden" id="modal">
+    <form class="form" id="new-form">
+      <h2>新建 SRE 事件</h2>
+      <label>事件目标</label>
+      <textarea id="goal" required placeholder="例如：诊断 default/demo Pod 启动失败"></textarea>
+      <label>Namespace（可选）</label>
+      <input id="namespace" placeholder="default">
+      <label>Pod / Job（可选）</label>
+      <input id="resource" placeholder="demo">
+      <div class="actions">
+        <button type="button" class="cancel" id="cancel-btn">取消</button>
+        <button class="create">创建事件</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="modal hidden" id="mcp-modal">
+    <form class="form wide" id="mcp-form">
+      <h2>MCP 服务连接（只读连通性自检）</h2>
+      <p class="mcp-note">仅调用一次只读 <code>pods_list_in_namespace</code> 检查集群连通性。返回结果仅展示给当前操作者，绝不写入事件记录或模型上下文。</p>
+      <label>kubeconfig 文件路径</label>
+      <input id="mcp-kubeconfig" required placeholder=".sre-agent-data/secrets/kubeconfig.yaml">
+      <label>目标 Namespace</label>
+      <input id="mcp-namespace" required placeholder="sre-drill" value="sre-drill">
+      <div class="actions">
+        <button type="button" class="cancel" id="mcp-close-btn">关闭</button>
+        <button type="submit" class="create" id="mcp-test-btn">测试连接</button>
+      </div>
+      <div class="mcp-result hidden" id="mcp-result"></div>
+    </form>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
