@@ -73,8 +73,8 @@
     <form class="form wide" id="mcp-form">
       <h2>MCP 服务连接（只读连通性自检）</h2>
       <p class="mcp-note">仅调用一次只读 <code>pods_list_in_namespace</code> 检查集群连通性。返回结果仅展示给当前操作者，绝不写入事件记录或模型上下文。</p>
-      <label>kubeconfig 文件路径</label>
-      <input id="mcp-kubeconfig" required placeholder=".sre-agent-data/secrets/kubeconfig.yaml" value=".sre-agent-data/secrets/kubeconfig.yaml">
+      <label>kubeconfig 凭据（当前过渡期固定使用服务端内置文件）</label>
+      <input id="mcp-kubeconfig" value=".sre-agent-data/secrets/kubeconfig.yaml" readonly>
       <label>目标 Namespace</label>
       <input id="mcp-namespace" required placeholder="sre-drill" value="sre-drill">
       <div class="actions">

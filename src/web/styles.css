@@ -392,6 +392,12 @@ main {
   font: inherit;
 }
 
+.form input[readonly] {
+  background: #f8fafc;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
 .form textarea {
   min-height: 90px;
 }

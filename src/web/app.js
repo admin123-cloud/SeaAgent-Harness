@@ -174,7 +174,7 @@ function renderMcpResult(ok, data) {
     dot.className = 'mcp-dot err';
     dot.title = '连接失败';
     const cat = data.error_category || 'request_failed';
-    const msg = data.message || data.error || '连接测试失败，请检查 kubeconfig 路径与集群权限';
+    const msg = data.message || data.error || '连接测试失败，请检查服务端内置 kubeconfig 与集群权限';
     box.innerHTML = `
       <div class="mcp-head">
         <span>连接失败</span>
@@ -187,7 +187,7 @@ function renderMcpResult(ok, data) {
 
 $('mcp-btn').onclick = () => {
   $('mcp-modal').classList.remove('hidden');
-  $('mcp-kubeconfig').focus();
+  $('mcp-namespace').focus();
 };
 
 $('mcp-close-btn').onclick = () => {
@@ -197,16 +197,15 @@ $('mcp-close-btn').onclick = () => {
 $('mcp-form').onsubmit = async e => {
   e.preventDefault();
   const btn = $('mcp-test-btn');
-  const kubeconfig_path = $('mcp-kubeconfig').value.trim();
   const namespace = $('mcp-namespace').value.trim();
-  if (!kubeconfig_path || !namespace) return;
+  if (!namespace) return;
   btn.disabled = true;
   btn.textContent = '测试中…';
   try {
     const r = await fetch('/api/mcp/test-connection', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kubeconfig_path, namespace }),
+      body: JSON.stringify({ namespace }),
     });
     const d = await r.json();
     renderMcpResult(Boolean(r.ok && d.ok !== false), d);
