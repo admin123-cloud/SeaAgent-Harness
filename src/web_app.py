@@ -28,8 +28,8 @@ from model.enums import DecisionTask, IncidentStatus
 from model.models import AgentDecision, ConversationEntry, FinalDecision, Incident, ToolCallDecision
 from model.request import DecisionRequest
 from model.response.decision_response import DecisionResponse
-from config import MCPSettings,load_mcp_settings
 from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
+from model.errors import MCPConnectionError, MCPInvocationError
 
 _STATIC_DIR = Path(__file__).resolve().parent / "web"
 _STATIC_FILES: dict[str, tuple[str, str]] = {
@@ -38,6 +38,10 @@ _STATIC_FILES: dict[str, tuple[str, str]] = {
     "/styles.css": ("styles.css", "text/css"),
     "/app.js": ("app.js", "application/javascript"),
 }
+
+_ROOT = Path(__file__).resolve().parents[1]
+_SECRETS = _ROOT / ".sre-agent-data" / "secrets"
+_BIN = _ROOT / ".sre-agent-data" / "bin" / "kubernetes-mcp-server-windows-amd64.exe"
 
 # K8s namespace 校验正则
 NAMESPACE_PATTERN = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
@@ -120,26 +124,56 @@ class SREWebApp:
                 "ok": False, "error_category": "invalid_config", "message": "namespace 配置无效",
             }
 
-        with patched_env({
-            "MCP_COMMAND": "kubernetes-mcp-server.exe",
-            "MCP_KUBECONFIG_PATH": str(".sre-agent-data/secrets/kubeconfig.yaml"),
-            "MCP_ALLOWED_TOOLS": "pods_list_in_namespace,pods_get",
-            # 这里的交互逻辑要改  联通后先查询所有这个Mcp的工具  并返回到前端  让用户勾选该集群下Mcp支持的工具名称
-            "K8S_ALLOWED_NAMESPACES": namespace,
-        }):
+        kubeconfig = _SECRETS / "kubeconfig.yaml"
+
+        # 注入的 tester 供离线验证使用：直接返回假结果，不启动真实 MCP 子进程
+        if tester is not None:
             try:
-                cfg = load_mcp_settings(env_file=None)
-                adapter = MCPStdioAdapter(cfg)
-                raw_connect = asyncio.run(
-                    adapter.connect(),
-                )
-                return asyncio.run(
-                    adapter.list_tool_specs(),
-                )
-            except ValueError as exc:
+                return tester(kubeconfig, namespace)
+            except MCPConnectionError:
                 return {
-                "ok": False, "error_category": "forbidden", "message": "配置信息无效"
+                    "ok": False, "error_category": "connection_error", "message": "MCP 服务连接失败",
+                }
+            except MCPInvocationError:
+                return {
+                    "ok": False, "error_category": "tool_error", "message": "MCP 工具执行返回错误",
+                }
+
+        try:
+            cfg = MCPServerConfig(
+                server_name="k8s",
+                command=str(_BIN),
+                args=("--config", str(_SECRETS / "k8s-mcp.toml")),
+                kubeconfig=kubeconfig,
+            )
+
+            adapter = MCPStdioAdapter(cfg)
+
+            return asyncio.run(
+                self.connect_and_list(adapter)
+            )
+        except MCPConnectionError:
+            return {
+                "ok": False, "error_category": "connection_error", "message": "MCP 服务连接失败",
             }
+        except MCPInvocationError:
+            return {
+                "ok": False, "error_category": "tool_error", "message": "MCP 工具执行返回错误",
+            }
+        except ValueError as exc:
+            return {
+            "ok": False, "error_category": "forbidden", "message": "配置信息无效"
+        }
+
+    async def connect_and_list(self,adapter:MCPStdioAdapter):
+        await adapter.connect()
+        try:
+            specs = await adapter.list_tool_specs()
+            print(f"[LIVE] 连接成功，共转换 {len(specs)} 个工具:", [s.name for s in specs])
+            return specs
+        finally:
+            await adapter.close()
+
 
 
 
