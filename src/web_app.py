@@ -34,7 +34,6 @@ _STATIC_FILES: dict[str, tuple[str, str]] = {
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SECRETS = _ROOT / ".sre-agent-data" / "secrets"
-_BIN = _ROOT / ".sre-agent-data" / "bin" / "kubernetes-mcp-server-windows-amd64.exe"
 
 # K8s namespace 校验正则
 NAMESPACE_PATTERN = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
@@ -118,11 +117,15 @@ class SREWebApp:
                     "ok": False, "error_category": "tool_error", "message": "MCP 工具执行返回错误",
                 }
 
+        if self.deps.mcp_settings is None:
+            return {
+                    "ok": False, "error_category": "invalid_config", "message": "MCP 参数未配置",
+                }
         try:
             cfg = MCPServerConfig(
                 server_name="k8s",
-                command=str(_BIN),
-                args=("--config", str(_SECRETS / "k8s-mcp.toml")),
+                command=self.deps.mcp_settings.mcp_command,
+                args=("--config", str(self.deps.mcp_settings.mcp_args)),
                 kubeconfig=kubeconfig,
             )
 
