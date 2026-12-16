@@ -22,6 +22,7 @@ from model.request import DecisionRequest
 from model.response.decision_response import DecisionResponse
 from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
 from model.errors import MCPConnectionError, MCPInvocationError
+from model.models.tool_call import  ToolCall
 
 _STATIC_DIR = Path(__file__).resolve().parent / "web"
 _STATIC_FILES: dict[str, tuple[str, str]] = {
@@ -93,6 +94,10 @@ class SREWebApp:
     ) -> dict[str, object]:
         raw_namespace = payload.get("namespace")
         namespace = str(raw_namespace).strip()
+        if not isinstance(raw_namespace, str):
+            return {
+                "ok": False, "error_category": "invalid_config", "message": "namespace 无效",
+            }
         if not raw_namespace  or not namespace or not bool(NAMESPACE_PATTERN.fullmatch(namespace)):
             return {
                 "ok": False, "error_category": "invalid_config", "message": "namespace 配置无效",
@@ -124,7 +129,7 @@ class SREWebApp:
             adapter = MCPStdioAdapter(cfg)
 
             pods =  asyncio.run(
-                self.connect_and_list(adapter)
+                self.connect_and_list_pods(adapter)
             )
             return {
                 "ok": True, "error_category": None, "namespace": namespace,
@@ -143,12 +148,14 @@ class SREWebApp:
             "ok": False, "error_category": "forbidden", "message": "配置信息无效"
         }
 
-    async def connect_and_list(self,adapter:MCPStdioAdapter):
+    async def connect_and_list_pods(self,adapter:MCPStdioAdapter):
         await adapter.connect()
         try:
-            specs = await adapter.list_tool_specs()
-            print(f"[LIVE] 连接成功，共转换 {len(specs)} 个工具:", [s.name for s in specs])
-            return specs
+            res_list = await self.deps.tool_registry.execute(
+                ToolCall(call_id="m-1", tool_name="mcp__k8s__pods_list_in_namespace",
+                         arguments={"namespace": "sre-drill"})
+            )
+            return res_list
         finally:
             await adapter.close()
 
