@@ -5,7 +5,7 @@
 """
 
 from __future__ import annotations
-
+import re
 import asyncio
 import json
 import os
@@ -15,9 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from uuid import uuid4
-
+from contextlib import contextmanager
 from pydantic import ValidationError
-
+from collections.abc import Callable
 from agent import AgentRuntime
 from agent.openai_compatible_llm_adapter import OpenAICompatibleLLMAdapter
 from agent.state_manager import StateManager
@@ -28,6 +28,8 @@ from model.enums import DecisionTask, IncidentStatus
 from model.models import AgentDecision, ConversationEntry, FinalDecision, Incident, ToolCallDecision
 from model.request import DecisionRequest
 from model.response.decision_response import DecisionResponse
+from config import MCPSettings,load_mcp_settings
+from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
 
 _STATIC_DIR = Path(__file__).resolve().parent / "web"
 _STATIC_FILES: dict[str, tuple[str, str]] = {
@@ -37,6 +39,26 @@ _STATIC_FILES: dict[str, tuple[str, str]] = {
     "/app.js": ("app.js", "application/javascript"),
 }
 
+# K8s namespace 校验正则
+NAMESPACE_PATTERN = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
+
+@contextmanager
+def patched_env(updates: dict[str, str | None]):
+    keys = ["MCP_COMMAND", "MCP_ARGS", "MCP_KUBECONFIG_PATH", "MCP_ALLOWED_TOOLS", "K8S_ALLOWED_NAMESPACES"]
+    backup = {k: os.environ.get(k) for k in keys}
+    try:
+        for k in keys:
+            os.environ.pop(k, None)
+        for k, v in updates.items():
+            if v is not None:
+                os.environ[k] = v
+        yield
+    finally:
+        for k, old in backup.items():
+            if old is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = old
 
 class SREWebApp:
     def __init__(self) -> None:
@@ -85,6 +107,41 @@ class SREWebApp:
     def delete_incident(self, incident_id: str) -> None:
         if not self.repository.delete_incident(incident_id):
             raise KeyError("事件不存在")
+
+    def test_mcp_connection(
+            self,
+            payload: dict[str, object],
+            tester: Callable[[Path, str], dict[str, object]] | None = None,
+    ) -> dict[str, object]:
+        raw_namespace = payload.get("namespace")
+        namespace = str(raw_namespace).strip()
+        if not raw_namespace  or not namespace or not bool(NAMESPACE_PATTERN.fullmatch(namespace)):
+            return {
+                "ok": False, "error_category": "invalid_config", "message": "namespace 配置无效",
+            }
+
+        with patched_env({
+            "MCP_COMMAND": "kubernetes-mcp-server.exe",
+            "MCP_KUBECONFIG_PATH": str(".sre-agent-data/secrets/kubeconfig.yaml"),
+            "MCP_ALLOWED_TOOLS": "pods_list_in_namespace,pods_get",
+            # 这里的交互逻辑要改  联通后先查询所有这个Mcp的工具  并返回到前端  让用户勾选该集群下Mcp支持的工具名称
+            "K8S_ALLOWED_NAMESPACES": namespace,
+        }):
+            try:
+                cfg = load_mcp_settings(env_file=None)
+                adapter = MCPStdioAdapter(cfg)
+                raw_connect = asyncio.run(
+                    adapter.connect(),
+                )
+                return asyncio.run(
+                    adapter.list_tool_specs(),
+                )
+            except ValueError as exc:
+                return {
+                "ok": False, "error_category": "forbidden", "message": "配置信息无效"
+            }
+
+
 
     def add_message(self, incident_id: str, content: str) -> dict[str, object]:
         content = content.strip()
@@ -320,6 +377,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path.startswith("/api/incidents/") and path.endswith("/messages"):
                 incident_id = unquote(path[len("/api/incidents/"):-len("/messages")])
                 self._send(HTTPStatus.OK, self.app.add_message(incident_id, str(payload.get("content", ""))))
+            elif path == "/api/mcp/test-connection":
+                self._send(HTTPStatus.OK, self.app.test_mcp_connection(payload))
             else:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "路径不存在"})
         except (ValueError, TypeError, ValidationError) as exc:
