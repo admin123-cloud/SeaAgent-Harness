@@ -23,6 +23,7 @@ from model.response.decision_response import DecisionResponse
 from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
 from model.errors import MCPConnectionError, MCPInvocationError
 from model.models.tool_call import  ToolCall
+from tools.registry import ToolRegistry
 
 _STATIC_DIR = Path(__file__).resolve().parent / "web"
 _STATIC_FILES: dict[str, tuple[str, str]] = {
@@ -125,14 +126,17 @@ class SREWebApp:
             cfg = MCPServerConfig(
                 server_name="k8s",
                 command=self.deps.mcp_settings.mcp_command,
-                args=("--config", str(self.deps.mcp_settings.mcp_args)),
+                args=self.deps.mcp_settings.mcp_args or (), # 直接透传 tuple，不要包 ("--config", str(...))
                 kubeconfig=kubeconfig,
             )
-
+            # baseline hash为空
+            # adapter = MCPStdioAdapter(
+            #     cfg,
+            #     allowed_names=set(self.deps.mcp_settings.mcp_allowed_tools or ()),
+            # )
             adapter = MCPStdioAdapter(cfg)
-
             pods =  asyncio.run(
-                self.connect_and_list_pods(adapter)
+                self.connect_and_list_pods(adapter,namespace)
             )
             return {
                 "ok": True, "error_category": None, "namespace": namespace,
@@ -151,18 +155,90 @@ class SREWebApp:
             "ok": False, "error_category": "forbidden", "message": "配置信息无效"
         }
 
-    async def connect_and_list_pods(self,adapter:MCPStdioAdapter):
+    async def connect_and_list_pods(self,adapter:MCPStdioAdapter,namespace:str):
         await adapter.connect()
         try:
-            res_list = await self.deps.tool_registry.execute(
-                ToolCall(call_id="m-1", tool_name="mcp__k8s__pods_list_in_namespace",
-                         arguments={"namespace": "sre-drill"})
+            local_registry = ToolRegistry()
+            for spec in await adapter.list_tool_specs():
+                local_registry.register(spec)
+
+            result = await local_registry.execute(
+                ToolCall(
+                    call_id="m-1",
+                    tool_name="mcp__k8s__pods_list_in_namespace",
+                    arguments={"namespace": namespace},
+                )
             )
-            return res_list
+            if not result.success:
+                raise MCPInvocationError(result.summary or "MCP 工具执行失败")
+
+            # 按 src/tools/mcp_client.py:_call_result_to_dict 的返回结构提取列表
+            return self._extract_pods_list(result.data)
         finally:
             await adapter.close()
 
+    @staticmethod
+    def _normalize_pod_item(item: dict[str, object]) -> dict[str, object]:
+        raw_restarts = item.get("restarts") if "restarts" in item else item.get("Restarts", 0)
+        restarts: int | str = int(raw_restarts) if isinstance(raw_restarts, int) or (
+            isinstance(raw_restarts, str) and raw_restarts.isdigit()
+        ) else str(raw_restarts or 0)
+        return {
+            "name": str(item.get("name") or item.get("Name") or "-"),
+            "phase": str(item.get("phase") or item.get("status") or item.get("Status") or "Unknown"),
+            "restarts": restarts,
+        }
 
+    @classmethod
+    def _extract_pods_list(cls, data: dict[str, object]) -> list[dict[str, object]]:
+        # 1. 优先解析真实 MCP Server 返回的 structured_content["items"] / ["pods"]
+        structured = data.get("structured_content")
+        if isinstance(structured, dict):
+            raw_items = structured.get("items") or structured.get("pods")
+            if isinstance(raw_items, list):
+                return [cls._normalize_pod_item(p) for p in raw_items if isinstance(p, dict)]
+        if isinstance(structured, list):
+            return [cls._normalize_pod_item(p) for p in structured if isinstance(p, dict)]
+
+        # 2. 兜底解析 content 文本（JSON 或 kubectl 表格）
+        content = data.get("content")
+        if not isinstance(content, list) or not content:
+            return []
+        text = "\n".join(str(item) for item in content).strip()
+        if not text or "No resources found" in text:
+            return []
+
+        if text.startswith("{") or text.startswith("["):
+            try:
+                parsed = json.loads(text)
+                raw_items = parsed.get("items") or parsed.get("pods") if isinstance(parsed, dict) else parsed
+                if isinstance(raw_items, list):
+                    return [cls._normalize_pod_item(p) for p in raw_items if isinstance(p, dict)]
+            except ValueError:
+                pass
+
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        if len(lines) < 2:
+            return []
+        headers = [h.upper() for h in lines[0].split()]
+        if "NAME" not in headers:
+            return []
+        name_idx = headers.index("NAME")
+        status_idx = headers.index("STATUS") if "STATUS" in headers else None
+        restarts_idx = headers.index("RESTARTS") if "RESTARTS" in headers else None
+
+        pods: list[dict[str, object]] = []
+        for row in lines[1:]:
+            cols = row.split()
+            if len(cols) <= name_idx:
+                continue
+            raw_r = cols[restarts_idx] if restarts_idx is not None and len(cols) > restarts_idx else "0"
+            pods.append(cls._normalize_pod_item({
+                "name": cols[name_idx],
+                "phase": cols[status_idx] if status_idx is not None and len(cols) > status_idx else "Unknown",
+                "restarts": raw_r,
+            }))
+        return pods
 
 
     def add_message(self, incident_id: str, content: str) -> dict[str, object]:

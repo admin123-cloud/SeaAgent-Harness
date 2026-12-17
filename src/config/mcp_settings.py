@@ -2,10 +2,11 @@ from pathlib import Path
 from pydantic import model_validator, field_validator,ValidationInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 _UNSET = object()
+_ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
 
 class MCPSettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(_ROOT_ENV),
         env_file_encoding="utf-8",
         extra="ignore",
         str_strip_whitespace=True
