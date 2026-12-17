@@ -21,13 +21,14 @@ description: >-
 ## 执行步骤
 
 ### 第一阶段：接管与审阅（先查证 + 追问，不直接放行）
-1. **读取真相源**：
-   - 读取 `F:\Projects\ai-learning-os\data\curriculum.json`（定位该 `taskId` 的目标、`interview35k`、`checkCriteria`）
-   - 读取 `F:\Projects\ai-learning-os\data\progress.json`（定位 `reviews[taskId]`、`notes[taskId]`、`tasks[taskId]`）
-   - 读取 `F:\Projects\ai-learning-os\data\qa.json`（拉取本学习块 `taskId` 的全部实时提问与追问记录，定位未解答问题与高频困惑点）
-   - 若用户未指定 `taskId`，自动查找 `reviews` 中 `state == "pending_review"` 的任务（或 `focusTaskId`）。
+1. **按需切片读取真相源（禁止全量 `read_file` 大 JSON，先轻后重）**：
+   - **严禁直接 `read_file` 整份 `qa.json`、`progress.json` 或 `curriculum.json`**！统一用 1 条轻量 Python 命令仅提取目标 `taskId` 与 `threadId` 的 JSON 切片（通常 < 50 行）：
+     - `curriculum.json`：仅取该 `taskId` 的 `title` / `output` / `checkCriteria` / `interview35k`
+     - `progress.json`：仅取 `focusTaskId`、`reviews[taskId]`、`notes[taskId]`、`tasks[taskId]`
+     - `qa.json`：仅取当前 `threadId`（及同 `taskId` 的 `pending` 摘要）
+   - 若用户未指定 `taskId`，从 `progress.json` 中查找 `reviews` 里 `state == "pending_review"` 的任务（或 `focusTaskId`）。
 2. **代码/产物硬校验（如任务含代码或实验）**：
-   - 在 `F:\Projects\SreAgent` 检查 `git diff` 并运行对应的本地验证脚本、包依赖方向检查与脱敏扫描。
+   - 在 `F:\Projects\SreAgent` 必须先执行 `git fetch origin && git log -n 3 --oneline --decorate` 核实最新真实 `HEAD` / `origin/main` 提交哈希（若本地落后则提示并对照 `origin/main` 拉取最新代码，**严禁凭旧上下文记忆引用过时 commit hash**），再检查 `git diff` 并运行对应的本地验证脚本、包依赖方向检查与脱敏扫描。
 3. **初步反馈与 35K 追问（支持网页端交互式验收会话）**：
    - 先优先解答 `data/qa.json` 中本块仍为 `pending` 的普通答疑（`kind != "acceptance"`）；
    - 点评已提交的笔记/代码亮点与明显缺漏；
@@ -37,8 +38,8 @@ description: >-
 ### 补充：AI Learning OS 实时问答与 `qa_watcher.py` 操作规程
 - 挂起监听：`python F:\Projects\ai-learning-os\qa_watcher.py watch --interval 1.5`（以 `WaitMsBeforeAsync: 500`、`IsDaemon: false` 后台运行，收到任务通知后再处理，勿轮询）。
 - 发送答疑回复：将回复写入会话 `scratch/*.md` 后执行 `python F:\Projects\ai-learning-os\qa_watcher.py reply --thread-id <id> --file <reply.md> --tags "标签1,标签2"`。
-- **8 事件 / 12 小时自动换班（防跨天缓存失效重算）**：
-  - `reply` 与 `verdict` 会自动累加 `F:\Projects\ai-learning-os\data\qa_shift_state.json` 计数并在输出 JSON 中附带 `shiftProgress`（默认 `maxEvents=8`、`maxHours=12.0`）。
+- **4 事件 / 6 小时自动换班（防长上下文幻觉与跨时段缓存失效重算）**：
+  - `reply` 与 `verdict` 会自动累加 `F:\Projects\ai-learning-os\data\qa_shift_state.json` 计数并在输出 JSON 中附带 `shiftProgress`（默认 `maxEvents=4`、`maxHours=6.0`）。
   - 一旦 `shiftProgress.rotateRequired == true`（或 `watch` 输出 `SHIFT_ROTATE_REQUIRED`），值守子代理必须**停止重挂 `watch`**，立即向轻主控发送简短交接摘要；由轻主控 `manage_subagents(kill)` 旧班次、执行 `qa_watcher.py shift-reset --shift-id <N+1>` 并重新 `invoke_subagent(..., Model="flash")` 起下一班。
   - 若 `rotateRequired` 为 `false`，才继续重新挂起 `watch`。
 

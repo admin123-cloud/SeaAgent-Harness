@@ -9,9 +9,9 @@
 | 项目 | SRE Agent |
 | 规范方式 | SDD（Specification-Driven Development） |
 | 当前版本 | V0.1 基础层 |
-| 当前日期 | 2026-12-16 |
+| 当前日期 | 2026-12-17 |
 | 总体状态 | `IN_PROGRESS` |
-| 当前主线 | 阶段二切片一（SDD-015）：`15.0`/`15.1a`/`15.1c`（`w2-02`）与 `w2-03` 已 `DONE` → 推进 `15.1b`（`w2-04` Web 连接页后端与离线自检 → `w2-05` 真集群只读联调） |
+| 当前主线 | 阶段二切片一（SDD-015）：`15.0`/`15.1a`/`15.1c`（`w2-02`）、`w2-03` 与 `15.1b` 前半（`w2-04`）已通过验收 → 推进 `15.1b` 后半（`w2-05` 真集群只读联调 + `mcp_guard` 成对接入） |
 
 ## 2. 状态与更新规则
 
@@ -666,6 +666,7 @@ Kubernetes 访问形态（用户同意首选 A；备选的比较保留如下）�
 | 2026-12-12 | 排期确认 | 确认先完成 W2（`15.1c`/`15.1b`/文件知识库），将 `OpenAICompatibleLLMAdapter` 从文本 JSON 迁移至原生 `tools` + `tool_calls` 排入 W3 前半周（衔接 U3 结构化输出三层对比与 `Lab3`/真集群演练） | 已同步 `implementation.md` §7 与 `curriculum.json` W3 规划 |
 | 2026-12-14 | SDD-015 / 15.1c | `15.1c` 正式转 `DONE`（`w2-02` 提交 `e0361b1`，工作台 `acc-20261214-001` 验收 `8.1/10` 通过）：新增 `src/config/mcp_settings.py`（`MCPSettings` 6 字段全空判未启用、核心 4 项半残 Fail-Closed 校验、逗号转 `tuple[str, ...]`、`_env_file` 测试隔离）、`src/config/__init__.py` 导出、`src/bootstrap.py` 注入 `AgentDeps.mcp_settings`、`src/scripts/verify_mcp_config.py` | 本机实测 `verify_mcp_config`（`ALL CHECKS PASSED`）、全包导入（`IMPORT_OK`）、AST 依赖方向扫描（0 违规）及 4 组边界用例全通过；本机未装 `ruff`，且本机 `.env` 缺 `MCP_ALLOWED_TOOLS` 触发预期 Fail-Closed 拦截（`verify_runtime --offline` 由学员侧完整 `.env` 实跑通过） |
 | 2026-12-16 | SDD-015 / 15.1b | 按学员重构后的 `src/web/` 结构对齐 `15.1b` 前半（`w2-04`）文档与前端默认路径：`15.1b` 转 `IN_PROGRESS`；`src/web/index.html` 默认填入 `.sre-agent-data/secrets/kubeconfig.yaml`；明确远端多集群文本录入与主机凭据存储统一归入后置 `SDD-016`；后端 `src/web_app.py` 与 `src/scripts/verify_web_mcp.py` 留给学员亲自实现 | 仅更新文档与前端默认路径，后端业务代码已保持学员自主实现边界 |
+| 2026-12-17 | SDD-015 / 15.1b | `15.1b` 前半（`w2-04` 提交 `2da2493`，工作台 `acc-20261217-002` 验收 `8.1/10` 通过）：完成 `SREWebApp.test_mcp_connection`、`connect_and_list_pods` 异步释放兜底、错误分类脱敏与 `verify_web_mcp.py` 离线回归（连接测试结果仅返回前端，不入 `IncidentRepository` 或模型上下文）；`15.1b` 整体保持 `IN_PROGRESS`，焦点推进至 `w2-05`（真集群端到端 + `401` 分类 + `mcp_guard` 指纹基线成对接入） | 本机实跑 `compileall -q src`、`verify_web_mcp`、`verify_mcp_config`、`verify_mcp_guard`、`verify_registry` 全部 5/5 退出码 0，包依赖 AST 扫描 0 违规；记录 2 处非阻塞微瑕（`src/web_app.py:106` 判空顺序与 `verify_web_mcp.py:77,90` 断言）待 `w2-05` 前顺手修补 |
 
 ## 9. 阻塞与风险
 
