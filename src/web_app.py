@@ -103,8 +103,7 @@ class SREWebApp:
                 "ok": False, "error_category": "invalid_config", "message": "namespace 配置无效",
             }
 
-        kubeconfig = _SECRETS / "kubeconfig.yaml"
-
+        kubeconfig = Path(self.deps.mcp_settings.mcp_kubeconfig_path)
         # 注入的 tester 供离线验证使用：直接返回假结果，不启动真实 MCP 子进程
         if tester is not None:
             try:
@@ -129,11 +128,7 @@ class SREWebApp:
                 args=self.deps.mcp_settings.mcp_args or (), # 直接透传 tuple，不要包 ("--config", str(...))
                 kubeconfig=kubeconfig,
             )
-            # baseline hash为空
-            # adapter = MCPStdioAdapter(
-            #     cfg,
-            #     allowed_names=set(self.deps.mcp_settings.mcp_allowed_tools or ()),
-            # )
+
             adapter = MCPStdioAdapter(cfg)
             pods =  asyncio.run(
                 self.connect_and_list_pods(adapter,namespace)
@@ -154,10 +149,14 @@ class SREWebApp:
             return {
             "ok": False, "error_category": "forbidden", "message": "配置信息无效"
         }
+        except Exception as exc:
+            return {
+                "ok": False, "error_category": "error", "message": "未知错误"
+            }
 
     async def connect_and_list_pods(self,adapter:MCPStdioAdapter,namespace:str):
-        await adapter.connect()
         try:
+            await adapter.connect()
             local_registry = ToolRegistry()
             for spec in await adapter.list_tool_specs():
                 local_registry.register(spec)

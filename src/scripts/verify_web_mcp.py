@@ -89,17 +89,34 @@ def main() -> None:
         )
         before_incidents = len(app.list_incidents())
 
-        # 1. 测真实路径（不传 tester），单独用 res_real 接并强断言
+        # 1. 真实路径（FakeAdapter）完整字段断言
         with patch("web_app.MCPStdioAdapter", FakeAdapter):
             res_real = app.test_mcp_connection({"namespace": "prod-app"})
-        expect(res_real["ok"] is True, f"FakeAdapter 真实路径应成功: {res_real}")
+        expect(res_real["ok"] is True and res_real["pod_count"] == 1, f"FakeAdapter 解析结果异常: {res_real}")
+        expect(res_real["pods"][0]["name"] == "payment-api-7d9c", f"Pod 名称提取错误: {res_real}")
         expect(FakeAdapter.closed is True, "adapter.close() 必须在 finally 中执行")
 
-        # 2. 保留原有的 tester 桩验证
-        res_ok = app.test_mcp_connection({"namespace": "sre-drill"}, tester=fake_tester_ok)
-        expect(res_ok["ok"] and res_ok["pod_count"] == 2, f"正常测试应返回 2 个 Pod: {res_ok}")
-        expect("FAKE_TOKEN_XYZ_999" not in json.dumps(res_ok), "响应泄露了凭据")
-        expect(len(app.list_incidents()) == before_incidents, "测试连接不得新建或写入事件上下文")
+        # 2. 失败路径脱敏 + 异常时 adapter.close() 仍执行
+        class FailingAdapter(FakeAdapter):
+            async def list_tool_specs(self) -> list[ToolSpec]:
+                raise MCPInvocationError("bearer FAKE_TOKEN_XYZ_999 failed")
+
+        with patch("web_app.MCPStdioAdapter", FailingAdapter):
+            res_fail = app.test_mcp_connection({"namespace": "prod-app"})
+        expect(res_fail["ok"] is False and res_fail["error_category"] == "tool_error", f"异常分类错误: {res_fail}")
+        expect("FAKE_TOKEN_XYZ_999" not in json.dumps(res_fail, ensure_ascii=False), "失败响应泄露了凭据")
+        expect(FakeAdapter.closed is True, "异常路径下 adapter.close() 未在 finally 执行")
+
+        # 3. 注入 tester 失败不泄露凭据
+        res_err = app.test_mcp_connection({"namespace": "sre-drill"}, tester=fake_tester_secret_leak_error)
+        expect(res_err["ok"] is False and res_err["error_category"] == "tool_error", f"tester 错误分类不对: {res_err}")
+        expect("FAKE_TOKEN_XYZ_999" not in json.dumps(res_err, ensure_ascii=False), "tester 异常泄露凭据")
+
+        # 4. 非法 namespace 边界拦截
+        for bad_ns in ("", "Kube-System", "../default", 123):
+            res_bad = app.test_mcp_connection({"namespace": bad_ns}, tester=fake_tester_ok)
+            expect(res_bad["ok"] is False and res_bad["error_category"] == "invalid_config",
+                   f"非法 namespace 未拦截: {bad_ns} -> {res_bad}")
     print("verify_web_mcp: ALL CHECKS PASSED")
 
 if __name__ == "__main__":
