@@ -29,8 +29,12 @@ from .k8s_errors import (
 from .tool_errors import (
     ToolNotFoundError,
     ToolInputValidationError,
+)
+
+from .mcp_errors import (
     MCPConnectionError,
-    MCPInvocationError
+    MCPInvocationError,
+    MCPAuthError
 )
 
 from .agent_errors import AgentRuntimeError

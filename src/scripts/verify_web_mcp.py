@@ -73,8 +73,6 @@ def main() -> None:
 
         app = SREWebApp()
 
-        # 真实请求
-        res_ok = app.test_mcp_connection({"namespace": "sre-drill"})
         # 隔离本地 .env，显式注入测试用 MCPSettings，防止 mcp_settings 为 None
         app.deps = replace(
             app.deps,
@@ -117,6 +115,7 @@ def main() -> None:
             res_bad = app.test_mcp_connection({"namespace": bad_ns}, tester=fake_tester_ok)
             expect(res_bad["ok"] is False and res_bad["error_category"] == "invalid_config",
                    f"非法 namespace 未拦截: {bad_ns} -> {res_bad}")
+    expect(len(app.list_incidents()) == before_incidents, "MCP 连接测试不应写入 IncidentRepository")
     print("verify_web_mcp: ALL CHECKS PASSED")
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -6,13 +7,14 @@ from typing import Any
 
 from anyio import ClosedResourceError
 from mcp.types import CallToolResult, TextContent
+from pydantic_settings.sources.providers import yaml
 
 from agent.runtime import AgentRuntime
 from bootstrap import build_deps
 from model.errors import MCPConnectionError, MCPInvocationError
 from model.models import ToolCall
 from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
-
+from config.mcp_settings import load_mcp_settings
 
 def expect(cond: bool, msg: str) -> None:
     if not cond:
@@ -191,6 +193,17 @@ async def check_offline_guards_and_execution() -> None:
     expect(inv_err.__cause__ is not None, "断连异常需保留 __cause__")
     expect(adapter._session is None, "发生 ClosedResourceError 后应清理置空 _session")
 
+def _load_baseline_hashes(path:str |None) -> dict[str, str] | None:
+    if not path :
+        return None
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"baseline_hashes file not found: {path}")
+    with p.open("r",encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"baseline_hashes must be a JSON object, got {type(data)}")
+    return {str(k): str(v) for k, v in data.items()}
 
 async def check_live_k8s_mcp() -> None:
     """可选真实本机拉起检查（传入 --live 时运行，需本机 .sre-agent-data 二进制与配置就绪）。"""
@@ -202,13 +215,19 @@ async def check_live_k8s_mcp() -> None:
         if not p.is_file():
             raise FileNotFoundError(f"缺少本地文件: {p}")
 
+    mcp_settings = load_mcp_settings()
+
     cfg = MCPServerConfig(
         server_name="k8s",
         command=str(exe),
         args=("--config", str(toml)),
         kubeconfig=kubeconfig,
     )
-    adapter = MCPStdioAdapter(cfg)
+    adapter = MCPStdioAdapter(
+        cfg,
+        allowed_names = set(mcp_settings.mcp_allowed_tools),
+        baseline_hashes= _load_baseline_hashes(mcp_settings.mcp_baseline_hashes_path),
+    )
     await adapter.connect()
     try:
         specs = await adapter.list_tool_specs()
@@ -225,7 +244,6 @@ def main() -> int:
     asyncio.run(check_offline_guards_and_execution())
     if "--live" in sys.argv:
         asyncio.run(check_live_k8s_mcp())
-    asyncio.run(check_live_k8s_mcp())
     print("[PASS] verify_mcp_client 全部离线断言通过")
     return 0
 

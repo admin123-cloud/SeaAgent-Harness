@@ -16,6 +16,34 @@ from tools.registry import ToolSpec
 
 _ALLOWED_ENV_KEYS = ("PATH", "SYSTEMROOT", "WINDIR")
 
+# 模块顶部常量（可按需扩展）
+_AUTH_ERROR_KEYWORDS: tuple[str, ...] = (
+    "401",
+    "unauthorized",
+    "provide credentials",
+)
+
+def _extract_error_text(result: Any) -> str:
+    """仅提取 result.content 中的文本片段，绝不返回原文用于拼接异常。"""
+    content = getattr(result, "content", None)
+    if not content:
+        return ""
+    parts: list[str] = []
+    # content 通常是 list[TextContent | ImageContent | ...]
+    items = content if isinstance(content, (list, tuple)) else [content]
+    for item in items:
+        if isinstance(item, dict):
+            text = item.get("text")
+        else:
+            text = getattr(item, "text", None)
+        if isinstance(text, str):
+            parts.append(text)
+    return " ".join(parts)
+
+def _is_auth_error(text: str) -> bool:
+    """在函数内部转小写做关键词匹配，判断是否为鉴权失败。"""
+    lowered = text.lower()
+    return any(kw in lowered for kw in _AUTH_ERROR_KEYWORDS)
 
 @dataclass(frozen=True)
 class MCPServerConfig:
@@ -142,7 +170,11 @@ class MCPStdioAdapter:
                     await self.close()
                 raise MCPInvocationError("MCP 工具调用失败") from exc
             if result.is_error:
-                # 固定安全文案：绝不把 result.content 原文直接拼进异常（可能含 SA/内网路径）
+                # 仅在函数内部提取文本并转小写做关键词匹配；
+                # 绝不把 result.content 原文拼入异常字符串（可能含 SA/内网路径）
+                error_text = _extract_error_text(result)
+                if _is_auth_error(error_text):
+                    raise MCPInvocationError("MCP 工具鉴权失败（401）")
                 raise MCPInvocationError("MCP 工具执行返回错误")
 
             return _call_result_to_dict(result)

@@ -39,6 +39,18 @@ _SECRETS = _ROOT / ".sre-agent-data" / "secrets"
 # K8s namespace 校验正则
 NAMESPACE_PATTERN = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
 
+def _load_baseline_hashes(path:str |None) -> dict[str, str] | None:
+    if not path :
+        return None
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"baseline_hashes file not found: {path}")
+    with p.open("r",encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"baseline_hashes must be a JSON object, got {type(data)}")
+    return {str(k): str(v) for k, v in data.items()}
+
 class SREWebApp:
     def __init__(self) -> None:
         self.database = SQLiteDatabase()
@@ -102,7 +114,14 @@ class SREWebApp:
             return {
                 "ok": False, "error_category": "invalid_config", "message": "namespace 配置无效",
             }
-
+        if self.deps.mcp_settings is None:
+            return {
+                "ok": False, "error_category": "invalid_config", "message": "MCP 参数未配置",
+            }
+        if namespace not in self.deps.mcp_settings.k8s_allowed_namespaces:
+            return {
+                "ok": False, "error_category": "invalid_config", "message": "内置k8s_allowed_namespaces 禁止越权查询",
+            }
         kubeconfig = Path(self.deps.mcp_settings.mcp_kubeconfig_path)
         # 注入的 tester 供离线验证使用：直接返回假结果，不启动真实 MCP 子进程
         if tester is not None:
@@ -117,10 +136,6 @@ class SREWebApp:
                     "ok": False, "error_category": "tool_error", "message": "MCP 工具执行返回错误",
                 }
 
-        if self.deps.mcp_settings is None:
-            return {
-                    "ok": False, "error_category": "invalid_config", "message": "MCP 参数未配置",
-                }
         try:
             cfg = MCPServerConfig(
                 server_name="k8s",
@@ -129,7 +144,11 @@ class SREWebApp:
                 kubeconfig=kubeconfig,
             )
 
-            adapter = MCPStdioAdapter(cfg)
+            adapter = MCPStdioAdapter(
+                cfg,
+                allowed_names=set(self.deps.mcp_settings.mcp_allowed_tools),
+                baseline_hashes=_load_baseline_hashes(self.deps.mcp_settings.mcp_baseline_hashes_path),
+            )
             pods =  asyncio.run(
                 self.connect_and_list_pods(adapter,namespace)
             )
@@ -141,7 +160,11 @@ class SREWebApp:
             return {
                 "ok": False, "error_category": "connection_error", "message": "MCP 服务连接失败",
             }
-        except MCPInvocationError:
+        except MCPInvocationError as exc:
+            if "401" in str(exc):
+                return   {
+                    "ok": False, "error_category": "auth_failed","message": "集群凭据无效或已过期（401），请检查 kubeconfig/token"
+                }
             return {
                 "ok": False, "error_category": "tool_error", "message": "MCP 工具执行返回错误",
             }
@@ -169,7 +192,9 @@ class SREWebApp:
                 )
             )
             if not result.success:
-                raise MCPInvocationError(result.summary or "MCP 工具执行失败")
+                if "401" in result.summary:
+                    raise MCPInvocationError(result.summary)
+                raise MCPInvocationError("MCP 工具执行返回错误")
 
             # 按 src/tools/mcp_client.py:_call_result_to_dict 的返回结构提取列表
             return self._extract_pods_list(result.data)

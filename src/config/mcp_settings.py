@@ -15,8 +15,8 @@ class MCPSettings(BaseSettings):
     mcp_command:str |None = None
     # k8s配置文件
     mcp_kubeconfig_path:str|None = None
-    mcp_allowed_tools: tuple[str, ...] | None  = None
-    k8s_allowed_namespaces: tuple[str, ...] | None = None
+    mcp_allowed_tools: tuple[str, ...]|None = None
+    k8s_allowed_namespaces: tuple[str, ...]|None = None
 
     # 可选字段
     # exe启动参数
