@@ -7,7 +7,6 @@ from typing import Any
 
 from anyio import ClosedResourceError
 from mcp.types import CallToolResult, TextContent
-from pydantic_settings.sources.providers import yaml
 
 from agent.runtime import AgentRuntime
 from bootstrap import build_deps

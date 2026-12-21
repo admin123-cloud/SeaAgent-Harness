@@ -11,7 +11,7 @@ from .mcp_guard import verify_mcp_tool
 from .registry import ToolHandler
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from model.errors import MCPConnectionError, MCPInvocationError
+from model.errors import MCPConnectionError, MCPInvocationError,MCPAuthError
 from tools.registry import ToolSpec
 
 _ALLOWED_ENV_KEYS = ("PATH", "SYSTEMROOT", "WINDIR")
@@ -174,7 +174,7 @@ class MCPStdioAdapter:
                 # 绝不把 result.content 原文拼入异常字符串（可能含 SA/内网路径）
                 error_text = _extract_error_text(result)
                 if _is_auth_error(error_text):
-                    raise MCPInvocationError("MCP 工具鉴权失败（401）")
+                    raise MCPAuthError("MCP 工具鉴权失败（401）")
                 raise MCPInvocationError("MCP 工具执行返回错误")
 
             return _call_result_to_dict(result)

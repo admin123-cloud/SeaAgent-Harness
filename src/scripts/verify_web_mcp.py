@@ -115,6 +115,19 @@ def main() -> None:
             res_bad = app.test_mcp_connection({"namespace": bad_ns}, tester=fake_tester_ok)
             expect(res_bad["ok"] is False and res_bad["error_category"] == "invalid_config",
                    f"非法 namespace 未拦截: {bad_ns} -> {res_bad}")
+
+        # 5. 401 鉴权失败路径分类与脱敏（完整走过 ToolRegistry.execute -> connect_and_list_pods 链路）
+        class AuthFailingAdapter(FakeAdapter):
+            async def _fake_handler(self, arguments: dict) -> dict:
+                raise MCPInvocationError("MCP 工具鉴权失败（401）")
+
+        with patch("web_app.MCPStdioAdapter", AuthFailingAdapter):
+            res_auth = app.test_mcp_connection({"namespace": "prod-app"})
+        expect(res_auth["ok"] is False and res_auth["error_category"] == "auth_failed",
+               f"401 鉴权异常分类错误: {res_auth}")
+        expect("FAKE_TOKEN_XYZ_999" not in json.dumps(res_auth, ensure_ascii=False),
+               "401 响应泄露了凭据")
+        expect(FakeAdapter.closed is True, "401 异常路径下 adapter.close() 未在 finally 执行")
     expect(len(app.list_incidents()) == before_incidents, "MCP 连接测试不应写入 IncidentRepository")
     print("verify_web_mcp: ALL CHECKS PASSED")
 
