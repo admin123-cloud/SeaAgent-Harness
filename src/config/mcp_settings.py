@@ -4,7 +4,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 import json
 
 _UNSET = object()
-_ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+_ROOT_DIR = Path(__file__).resolve().parents[2]
+_ROOT_ENV = _ROOT_DIR / ".env"
 
 def load_baseline_hashes(path:str |None) -> dict[str, str] | None:
     if not path :

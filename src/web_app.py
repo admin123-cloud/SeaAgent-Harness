@@ -24,7 +24,7 @@ from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
 from model.errors import MCPConnectionError, MCPInvocationError,MCPAuthError
 from model.models.tool_call import  ToolCall
 from tools.registry import ToolRegistry
-from .config.mcp_settings import load_baseline_hashes
+from config.mcp_settings import load_baseline_hashes
 
 _STATIC_DIR = Path(__file__).resolve().parent / "web"
 _STATIC_FILES: dict[str, tuple[str, str]] = {
@@ -94,11 +94,11 @@ class SREWebApp:
             tester: Callable[[Path, str], dict[str, object]] | None = None,
     ) -> dict[str, object]:
         raw_namespace = payload.get("namespace")
-        namespace = str(raw_namespace).strip()
         if not isinstance(raw_namespace, str):
             return {
                 "ok": False, "error_category": "invalid_config", "message": "namespace 无效",
             }
+        namespace = str(raw_namespace).strip()
         if not raw_namespace  or not namespace or not bool(NAMESPACE_PATTERN.fullmatch(namespace)):
             return {
                 "ok": False, "error_category": "invalid_config", "message": "namespace 配置无效",
@@ -149,11 +149,12 @@ class SREWebApp:
             return {
                 "ok": False, "error_category": "connection_error", "message": "MCP 服务连接失败",
             }
+        except MCPAuthError:
+            return {
+                "ok": False, "error_category": "auth_failed",
+                "message": "集群凭据无效或已过期（401），请检查 kubeconfig/token",
+            }
         except MCPInvocationError as exc:
-            if "401" in str(exc):
-                return   {
-                    "ok": False, "error_category": "auth_failed","message": "集群凭据无效或已过期（401），请检查 kubeconfig/token"
-                }
             return {
                 "ok": False, "error_category": "tool_error", "message": "MCP 工具执行返回错误",
             }

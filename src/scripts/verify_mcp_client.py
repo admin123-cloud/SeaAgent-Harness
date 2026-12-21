@@ -192,18 +192,6 @@ async def check_offline_guards_and_execution() -> None:
     expect(inv_err.__cause__ is not None, "断连异常需保留 __cause__")
     expect(adapter._session is None, "发生 ClosedResourceError 后应清理置空 _session")
 
-def _load_baseline_hashes(path:str |None) -> dict[str, str] | None:
-    if not path :
-        return None
-    p = Path(path)
-    if not p.exists():
-        raise FileNotFoundError(f"baseline_hashes file not found: {path}")
-    with p.open("r",encoding="utf-8") as f:
-        data = json.load(f)
-    if not isinstance(data, dict):
-        raise ValueError(f"baseline_hashes must be a JSON object, got {type(data)}")
-    return {str(k): str(v) for k, v in data.items()}
-
 async def check_live_k8s_mcp() -> None:
     """可选真实本机拉起检查（传入 --live 时运行，需本机 .sre-agent-data 二进制与配置就绪）。"""
     root = Path(__file__).resolve().parents[2]
@@ -225,7 +213,7 @@ async def check_live_k8s_mcp() -> None:
     adapter = MCPStdioAdapter(
         cfg,
         allowed_names = set(mcp_settings.mcp_allowed_tools),
-        baseline_hashes= _load_baseline_hashes(mcp_settings.mcp_baseline_hashes_path),
+        baseline_hashes= load_baseline_hashes(mcp_settings.mcp_baseline_hashes_path),
     )
     await adapter.connect()
     try:
