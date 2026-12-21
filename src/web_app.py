@@ -21,9 +21,10 @@ from model.models import AgentDecision, ConversationEntry, FinalDecision, Incide
 from model.request import DecisionRequest
 from model.response.decision_response import DecisionResponse
 from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
-from model.errors import MCPConnectionError, MCPInvocationError
+from model.errors import MCPConnectionError, MCPInvocationError,MCPAuthError
 from model.models.tool_call import  ToolCall
 from tools.registry import ToolRegistry
+from .config.mcp_settings import load_baseline_hashes
 
 _STATIC_DIR = Path(__file__).resolve().parent / "web"
 _STATIC_FILES: dict[str, tuple[str, str]] = {
@@ -38,18 +39,6 @@ _SECRETS = _ROOT / ".sre-agent-data" / "secrets"
 
 # K8s namespace 校验正则
 NAMESPACE_PATTERN = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
-
-def _load_baseline_hashes(path:str |None) -> dict[str, str] | None:
-    if not path :
-        return None
-    p = Path(path)
-    if not p.exists():
-        raise FileNotFoundError(f"baseline_hashes file not found: {path}")
-    with p.open("r",encoding="utf-8") as f:
-        data = json.load(f)
-    if not isinstance(data, dict):
-        raise ValueError(f"baseline_hashes must be a JSON object, got {type(data)}")
-    return {str(k): str(v) for k, v in data.items()}
 
 class SREWebApp:
     def __init__(self) -> None:
@@ -147,7 +136,7 @@ class SREWebApp:
             adapter = MCPStdioAdapter(
                 cfg,
                 allowed_names=set(self.deps.mcp_settings.mcp_allowed_tools),
-                baseline_hashes=_load_baseline_hashes(self.deps.mcp_settings.mcp_baseline_hashes_path),
+                baseline_hashes=load_baseline_hashes(self.deps.mcp_settings.mcp_baseline_hashes_path),
             )
             pods =  asyncio.run(
                 self.connect_and_list_pods(adapter,namespace)
@@ -192,8 +181,8 @@ class SREWebApp:
                 )
             )
             if not result.success:
-                if "401" in result.summary:
-                    raise MCPInvocationError(result.summary)
+                if result.error_type == "auth_failed":
+                    raise MCPAuthError("MCP 工具鉴权失败（401）")
                 raise MCPInvocationError("MCP 工具执行返回错误")
 
             # 按 src/tools/mcp_client.py:_call_result_to_dict 的返回结构提取列表

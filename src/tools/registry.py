@@ -7,7 +7,7 @@ from typing import Any
 from typing import Literal
 from pydantic import ValidationError
 
-from model.errors import ToolNotFoundError,ToolInputValidationError
+from model.errors import ToolNotFoundError,ToolInputValidationError,MCPAuthError
 from model.models import ToolCall, ToolResult
 
 
@@ -231,11 +231,18 @@ class ToolRegistry:
                 "工具调用超时",
                 "timeout",
             )
+        except MCPAuthError:
+            return self._failure_result(
+                tool_call,
+                started,
+                "MCP 工具鉴权失败",
+                "auth_failed",
+            )
         except Exception as exc:
             return self._failure_result(
                 tool_call,
                 started,
-                f"处理异常: {exc}",
+                "工具执行异常",
                 "handler_error",
             )
 

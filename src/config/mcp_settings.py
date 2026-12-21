@@ -1,8 +1,23 @@
 from pathlib import Path
 from pydantic import model_validator, field_validator,ValidationInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
+import json
+
 _UNSET = object()
 _ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+
+def load_baseline_hashes(path:str |None) -> dict[str, str] | None:
+    if not path :
+        return None
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"baseline_hashes file not found: {path}")
+    with p.open("r",encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"baseline_hashes must be a JSON object, got {type(data)}")
+    return {str(k): str(v) for k, v in data.items()}
+
 
 class MCPSettings(BaseSettings):
     model_config = SettingsConfigDict(

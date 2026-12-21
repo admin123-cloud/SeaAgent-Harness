@@ -13,7 +13,7 @@ from bootstrap import build_deps
 from model.errors import MCPConnectionError, MCPInvocationError
 from model.models import ToolCall
 from tools.mcp_client import MCPServerConfig, MCPStdioAdapter
-from config.mcp_settings import load_mcp_settings
+from config.mcp_settings import load_mcp_settings,load_baseline_hashes
 
 def expect(cond: bool, msg: str) -> None:
     if not cond:
