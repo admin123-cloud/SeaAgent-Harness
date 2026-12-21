@@ -1,7 +1,7 @@
 import json
 import tempfile
 from pathlib import Path
-from model.errors import MCPInvocationError
+from model.errors import MCPAuthError, MCPInvocationError
 from web_app import SREWebApp
 import unittest
 from types import SimpleNamespace
@@ -119,7 +119,7 @@ def main() -> None:
         # 5. 401 鉴权失败路径分类与脱敏（完整走过 ToolRegistry.execute -> connect_and_list_pods 链路）
         class AuthFailingAdapter(FakeAdapter):
             async def _fake_handler(self, arguments: dict) -> dict:
-                raise MCPInvocationError("MCP 工具鉴权失败（401）")
+                raise MCPAuthError("MCP 工具鉴权失败（401）")
 
         with patch("web_app.MCPStdioAdapter", AuthFailingAdapter):
             res_auth = app.test_mcp_connection({"namespace": "prod-app"})
@@ -128,6 +128,19 @@ def main() -> None:
         expect("FAKE_TOKEN_XYZ_999" not in json.dumps(res_auth, ensure_ascii=False),
                "401 响应泄露了凭据")
         expect(FakeAdapter.closed is True, "401 异常路径下 adapter.close() 未在 finally 执行")
+
+        # 6. 普通业务异常文案恰好包含 "401" 与敏感 token，不得误判为 auth_failed 且不得泄露 token
+        class FalsePositive401Adapter(FakeAdapter):
+            async def _fake_handler(self, arguments: dict) -> dict:
+                raise MCPInvocationError("business error 401 with Bearer FAKE_TOKEN_XYZ_999")
+
+        with patch("web_app.MCPStdioAdapter", FalsePositive401Adapter):
+            res_fp = app.test_mcp_connection({"namespace": "prod-app"})
+        expect(res_fp["ok"] is False and res_fp["error_category"] == "tool_error",
+               f"含 401 的普通异常被误判为 {res_fp.get('error_category')}: {res_fp}")
+        expect("FAKE_TOKEN_XYZ_999" not in json.dumps(res_fp, ensure_ascii=False),
+               "普通异常响应泄露了凭据")
+        expect(FakeAdapter.closed is True, "普通异常路径下 adapter.close() 未在 finally 执行")
     expect(len(app.list_incidents()) == before_incidents, "MCP 连接测试不应写入 IncidentRepository")
     print("verify_web_mcp: ALL CHECKS PASSED")
 
