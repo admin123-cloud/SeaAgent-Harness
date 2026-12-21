@@ -7,18 +7,19 @@ _UNSET = object()
 _ROOT_DIR = Path(__file__).resolve().parents[2]
 _ROOT_ENV = _ROOT_DIR / ".env"
 
-def load_baseline_hashes(path:str |None) -> dict[str, str] | None:
-    if not path :
+def load_baseline_hashes(path: str | None) -> dict[str, str] | None:
+    if not path:
         return None
     p = Path(path)
+    if not p.is_absolute():      # ← 补上这 2 行，锚定仓库根目录
+        p = _ROOT_DIR / p
     if not p.exists():
-        raise FileNotFoundError(f"baseline_hashes file not found: {path}")
-    with p.open("r",encoding="utf-8") as f:
+        raise FileNotFoundError(f"baseline_hashes file not found: {p.name}")  # 可选：顺手只打印文件名，避免暴露完整路径
+    with p.open("r", encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, dict):
         raise ValueError(f"baseline_hashes must be a JSON object, got {type(data)}")
     return {str(k): str(v) for k, v in data.items()}
-
 
 class MCPSettings(BaseSettings):
     model_config = SettingsConfigDict(
