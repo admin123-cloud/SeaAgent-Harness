@@ -64,22 +64,23 @@ def _validate_glob_pattern(pattern: str) -> str:
     # 3. 返回校验后的 pattern（保留原样，不 resolve，不改变通配符）
     return p
 
-def _iter_safe_files(root, pattern) -> list[str]:
-    """
-    列出root目录下匹配的文件目录 + 去重 + 固定顺序
-    """
-    matches: list[str] = []
+def _iter_safe_files(root: Path, pattern: str) -> list[Path]:
+    """在 root 内按 glob 匹配文件，返回通过沙箱校验的绝对路径，按相对 POSIX 路径排序、去重。"""
+    root = Path(root).resolve()
+    matches: dict[str, Path] = {}
     for candidate in root.glob(pattern):
-        # 把路径解析成真实绝对路径：补全相对路径、折叠 . 和 ..、跟随符号链接/junction、Windows 下规范化盘符和短文件名
-        resolved = candidate.resolve()
+        try:
+            # 解析成真实绝对路径：折叠 . 和 ..、跟随符号链接/junction、规范化盘符
+            resolved = candidate.resolve()
+        except OSError:
+            continue
         # 二次沙箱校验（防 symlink 逃逸出 kb_root）
         if not resolved.is_relative_to(root):
             continue
         if not resolved.is_file():
             continue
-        # .as_posix()把 Path 对象转成字符串，并统一用正斜杠 / 作分隔符
-        matches.append(resolved.relative_to(root).as_posix())
-    return sorted(set(matches))
+        matches[resolved.relative_to(root).as_posix()] = resolved
+    return [matches[key] for key in sorted(matches)]
 
 class KbGlobInput(BaseModel):
     pattern:str = Field(description="查找的文件匹配规则")
@@ -106,16 +107,17 @@ def build_file_tools(kb_root: Path) -> list[ToolSpec]:
         :return:
         """
         arguments = KbGlobInput.model_validate(raw_args)
-        pattern = _resolve_safe_path(root,arguments.pattern)
+        pattern = _validate_glob_pattern(arguments.pattern)
 
-        matches = _iter_safe_files(root,pattern)
+        files = _iter_safe_files(root, pattern)
+        rel_paths = [p.relative_to(root).as_posix() for p in files]
 
-        truncated = len(matches) > _MAX_GLOB_RESULTS
-        limited = matches[:_MAX_GLOB_RESULTS]
+        truncated = len(rel_paths) > _MAX_GLOB_RESULTS
+        limited = rel_paths[:_MAX_GLOB_RESULTS]
 
         return {
             "matches": limited,
-            "total": len(matches),
+            "total": len(rel_paths),
             "truncated": truncated,
         }
 

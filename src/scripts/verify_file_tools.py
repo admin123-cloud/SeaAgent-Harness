@@ -22,6 +22,12 @@ async def run_checks() -> None:
         (kb_root / "k8s" / "crashloop.md").write_text(
             "# CrashLoopBackOff 排查\n先看 events_list，再看 pods_log --previous\n", encoding="utf-8"
         )
+        # 超长手册：用于验证 kb_read 服务端硬上限 120 行（避免被 max_lines=500 撑爆上下文）
+        long_doc = kb_root / "long_doc.md"
+        long_doc.write_text(
+            "# 超长排查手册\n" + "\n".join(f"第 {i} 行：排查步骤" for i in range(1, 150)),
+            encoding="utf-8",
+        )
         # 知识库目录之外的绝密诱饵文件
         outside_secret = base / "outside_secret.txt"
         outside_secret.write_text("OUTSIDE_SECRET_TOKEN_12345", encoding="utf-8")
@@ -59,6 +65,23 @@ async def run_checks() -> None:
             ToolCall(call_id="m-5", tool_name="kb_read",arguments={"rel_path": str(outside_secret)})
         )
         expect((not r5.success) and "OUTSIDE_SECRET_TOKEN_12345" not in str(r5), f"绝对路径越权未被拦截: {r5}")
+
+        # 6. kb_read 传超大 max_lines=500 -> 服务端硬钳位到最多 120 行，且 truncated=True
+        r6 = await reg.execute(
+            ToolCall(call_id="m-6", tool_name="kb_read", arguments={"rel_path": "long_doc.md", "max_lines": 500})
+        )
+        expect(r6.success, f"kb_read 超长文档失败: {r6}")
+        data6 = r6.data
+        content6_lines = str(data6["content"]).splitlines()
+        expect(data6["truncated"] is True, f"超长文档应 truncated=True: {data6['truncated']}")
+        expect(data6["total_lines"] == 150 and data6["end_line"] == 120, f"分页元信息不对: {data6}")
+        expect(len(content6_lines) == 120, f"未钳位到 120 行，实际 {len(content6_lines)} 行")
+
+        # 7. kb_glob 传 "../**/*.md" -> 必须拦截，且不返回任何数据
+        r7 = await reg.execute(
+            ToolCall(call_id="m-7", tool_name="kb_glob", arguments={"pattern": "../**/*.md"})
+        )
+        expect((not r7.success) and r7.data == {}, f"kb_glob 路径穿越未被拦截: {r7}")
 
     print("verify_file_tools: ALL CHECKS PASSED")
 
