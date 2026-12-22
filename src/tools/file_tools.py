@@ -1,31 +1,51 @@
 from typing import Any
-from pathlib import Path
+from pathlib import Path, PureWindowsPath, PurePosixPath
 from tools.registry import ToolSpec
 from pydantic import BaseModel, Field
 
+_MAX_GLOB_RESULTS = 50
+
 # 伪代码 / 结构契约（对齐你 read_skill.py 的风格）
 def _resolve_safe_path(root: Path, rel_path: str) -> Path:
+    # 0. root 本身先规范化，保证后续 is_relative_to 比较一致
+    root = Path(root).resolve()
     # 1. 拒绝空路径、含 NUL 字节 '\x00'
+    if not isinstance(rel_path, str) or rel_path == "":
+        raise ValueError("路径不能为空")
+    if "\x00" in rel_path:
+        raise ValueError("路径包含非法 NUL 字节")
     # 2. 统一分隔符检查 + 拒绝绝对路径（如 C:\...、/etc/...、\\server\share）
-    #    注意：在 Windows 下 Path(rel_path).is_absolute() 对 "/etc/passwd" 可能返回 False！
-    #    所以同时检查 rel_path.startswith(("/", "\\")) 和 PureWindowsPath(rel_path).drive
-    # 3. candidate = (root / rel_path).resolve()
-    # 4. if not candidate.is_relative_to(root):
-    #        raise ValueError("禁止访问知识库根目录之外的路径")
-    # 5. return candidate
-    pass
+    #    把反斜杠统一成正斜杠后再做语法检查
+    normalized = rel_path.replace("\\", "/")
+    # 2a. 以 / 或 \ 开头（含 UNC 前缀 //server/share）
+    if normalized.startswith("/"):
+        raise ValueError("禁止使用绝对路径")
+    # 2b. Windows 盘符（C:、C:/...）或 UNC 的 drive 部分
+    if PureWindowsPath(rel_path).drive:
+        raise ValueError("禁止使用带盘符或 UNC 的路径")
+    # 2c. POSIX 绝对路径（理论上 2a 已覆盖，保留双保险）
+    if PurePosixPath(normalized).is_absolute():
+        raise ValueError("禁止使用绝对路径")
+    # 3. 拼接并 resolve（展开 ..、符号链接等）
+    candidate = (root / normalized).resolve()
+    # 4. 归属校验：必须仍在 root 之下
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        raise ValueError("禁止访问知识库根目录之外的路径")
+    return candidate
 
 class KbGlobInput(BaseModel):
     pattern:str = Field(description="查找的文件匹配规则")
 
 class KbGrepInput(BaseModel):
     keyword: str = Field(description="在匹配文本文件里做大小写不敏感检索")
-    glob_pattern:str = Field(description="查找的文件匹配规则")
+    glob_pattern:str = Field(description="查找的文件匹配规则",default="**/*.md")
 
 class KbReadInput(BaseModel):
     rel_path: str
-    start_line: Field(int = 1)
-    max_lines: int = Field(max= 80)
+    start_line: int = Field(default = 1,ge =1,description="起始行号（从 1 开始）")
+    max_lines: int = Field(default= 80,ge=1 , description="本次最多读取行数（服务端硬上限 120）")
 
 def build_file_tools(kb_root: Path) -> list[ToolSpec]:
     """
@@ -38,7 +58,31 @@ def build_file_tools(kb_root: Path) -> list[ToolSpec]:
     file_tool_list = []
     async def run_kb_glob_tool(raw_args: dict[str, Any]) -> dict[str, object]:
         arguments = KbGlobInput.model_validate(raw_args)
-        return registry.read_for_model(arguments.load_ref)
+        pattern = _resolve_safe_path(arguments.pattern)
+        matches: list[str] = []
+        for candidate in kb_root.glob(pattern):
+            resolved = candidate.resolve()
+            # 二次沙箱校验（防 symlink 逃逸出 kb_root）
+            if not resolved.is_relative_to(kb_root):
+                continue
+            if not resolved.is_file():
+                continue
+            # .as_posix()载入标准的相对路径
+            matches.append(resolved.relative_to(kb_root).as_posix())
+
+        # 排序保证输出确定性（有利于测试断言与 Prompt 缓存稳定）
+        matches.sort()
+        # 去重可用 sorted(set(matches))，防某些 glob 重复命中
+        unique_matches = sorted(set(matches))
+        truncated = len(unique_matches) > _MAX_GLOB_RESULTS
+        limited = unique_matches[:_MAX_GLOB_RESULTS]
+
+        return {
+            "matches": limited,
+            "total": len(unique_matches),
+            "truncated": truncated,
+        }
+
     async def run_kb_grep_tool(raw_args: dict[str, Any]) -> dict[str, object]:
         arguments = KbGrepInput.model_validate(raw_args)
         return registry.read_for_model(arguments.load_ref)
