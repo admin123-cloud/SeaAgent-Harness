@@ -4,6 +4,9 @@ from tools.registry import ToolSpec
 from pydantic import BaseModel, Field
 
 _MAX_GLOB_RESULTS = 50
+_MAX_GREP_MATCHES = 30
+_MAX_LINE_CHARS = 200
+_MAX_READ_LINES = 120
 
 # 伪代码 / 结构契约（对齐你 read_skill.py 的风格）
 def _resolve_safe_path(root: Path, rel_path: str) -> Path:
@@ -31,9 +34,52 @@ def _resolve_safe_path(root: Path, rel_path: str) -> Path:
     # 4. 归属校验：必须仍在 root 之下
     try:
         candidate.relative_to(root)
-    except ValueError:
-        raise ValueError("禁止访问知识库根目录之外的路径")
+    except ValueError as exc:
+        raise ValueError("禁止访问知识库根目录之外的路径") from exc
     return candidate
+
+def _validate_glob_pattern(pattern: str) -> str:
+    # 0. 类型与去空白
+    if not isinstance(pattern, str):
+        raise ValueError("glob pattern 必须是字符串")
+    p = pattern.strip()
+    if p == "":
+        raise ValueError("glob pattern 不能为空")
+    if "\x00" in p:
+        raise ValueError("glob pattern 包含非法 NUL 字节")
+
+    # 1. 拒绝绝对路径（跨平台）
+    #    统一分隔符后再检查，避免 "\\" 开头、混合分隔符绕过
+    normalized = p.replace("\\", "/")
+    if p.startswith(("/", "\\")) or normalized.startswith("/"):
+        raise ValueError("glob pattern 禁止使用绝对路径")
+    if PureWindowsPath(p).drive:
+        # 覆盖 C:、C:/...、\\server\share（UNC）
+        raise ValueError("glob pattern 禁止包含盘符或 UNC 路径")
+
+    # 2. 拒绝路径穿越段：统一分隔符后按 '/' 切分，出现 ".." 即拒绝
+    segments = normalized.split("/")
+    if any(seg == ".." for seg in segments):
+        raise ValueError("glob pattern 禁止包含 '..' 路径穿越段")
+    # 3. 返回校验后的 pattern（保留原样，不 resolve，不改变通配符）
+    return p
+
+def _iter_safe_files(root, pattern) -> list[str]:
+    """
+    列出root目录下匹配的文件目录 + 去重 + 固定顺序
+    """
+    matches: list[str] = []
+    for candidate in root.glob(pattern):
+        # 把路径解析成真实绝对路径：补全相对路径、折叠 . 和 ..、跟随符号链接/junction、Windows 下规范化盘符和短文件名
+        resolved = candidate.resolve()
+        # 二次沙箱校验（防 symlink 逃逸出 kb_root）
+        if not resolved.is_relative_to(root):
+            continue
+        if not resolved.is_file():
+            continue
+        # .as_posix()把 Path 对象转成字符串，并统一用正斜杠 / 作分隔符
+        matches.append(resolved.relative_to(root).as_posix())
+    return sorted(set(matches))
 
 class KbGlobInput(BaseModel):
     pattern:str = Field(description="查找的文件匹配规则")
@@ -49,46 +95,96 @@ class KbReadInput(BaseModel):
 
 def build_file_tools(kb_root: Path) -> list[ToolSpec]:
     """
-    kb_glob（找文件）+ kb_grep（全文关键词检索）+ kb_read（按行区间分页读取）三个只读工具
-    返回 3 个 source="builtin" 的 ToolSpec：
-        kb_glob(pattern: str)：在 kb_root 内匹配相对路径（如 **/*.md），最多返回前 50 个相对路径；
-        kb_grep(keyword: str, glob_pattern: str = "**/*.md")：在匹配文本文件里做大小写不敏感检索，返回 path:line_no: line_text（限制最多 30 条命中，单行截断 ≤ 200 字符）；
-        kb_read(rel_path: str, start_line: int = 1, max_lines: int = 80)：读取指定文件片段，附带总行数与 truncated 标记（单次最多读取 120 行，防一次读几万行炸上下文）。
+    kb_glob（找文件）+ kb_grep（全文关键词检索）+ kb_read（按行区间分页读取）三个只读工具   返回 3 个 source="builtin" 的 ToolSpec：
     """
+    root = Path(kb_root).resolve()
     file_tool_list = []
     async def run_kb_glob_tool(raw_args: dict[str, Any]) -> dict[str, object]:
+        """
+        kb_glob(pattern: str)：在 kb_root 内匹配相对路径（如 **/*.md），最多返回前 50 个相对路径；
+        :param raw_args:
+        :return:
+        """
         arguments = KbGlobInput.model_validate(raw_args)
-        pattern = _resolve_safe_path(arguments.pattern)
-        matches: list[str] = []
-        for candidate in kb_root.glob(pattern):
-            resolved = candidate.resolve()
-            # 二次沙箱校验（防 symlink 逃逸出 kb_root）
-            if not resolved.is_relative_to(kb_root):
-                continue
-            if not resolved.is_file():
-                continue
-            # .as_posix()载入标准的相对路径
-            matches.append(resolved.relative_to(kb_root).as_posix())
+        pattern = _resolve_safe_path(root,arguments.pattern)
 
-        # 排序保证输出确定性（有利于测试断言与 Prompt 缓存稳定）
-        matches.sort()
-        # 去重可用 sorted(set(matches))，防某些 glob 重复命中
-        unique_matches = sorted(set(matches))
-        truncated = len(unique_matches) > _MAX_GLOB_RESULTS
-        limited = unique_matches[:_MAX_GLOB_RESULTS]
+        matches = _iter_safe_files(root,pattern)
+
+        truncated = len(matches) > _MAX_GLOB_RESULTS
+        limited = matches[:_MAX_GLOB_RESULTS]
 
         return {
             "matches": limited,
-            "total": len(unique_matches),
+            "total": len(matches),
             "truncated": truncated,
         }
 
     async def run_kb_grep_tool(raw_args: dict[str, Any]) -> dict[str, object]:
+        """
+        kb_grep(keyword: str, glob_pattern: str = "**/*.md")：在匹配文本文件里做大小写不敏感检索，返回 path:line_no: line_text（限制最多 30 条命中，单行截断 ≤ 200 字符）；
+        :param raw_args:
+        :return:
+        """
         arguments = KbGrepInput.model_validate(raw_args)
-        return registry.read_for_model(arguments.load_ref)
+        needle = arguments.keyword.strip().lower()
+        if not needle:
+            raise ValueError("keyword 不能为空")
+        pattern = _validate_glob_pattern(arguments.glob_pattern)
+
+
+        # 先收集安全且有序的文件列表（可直接抽一个小辅助函数 _iter_safe_files(root, pattern) 与 kb_glob 复用）
+        safe_files = _iter_safe_files(root,pattern)
+
+        matches: list[str] = []
+        truncated = False
+        for file_path in safe_files:
+            rel_posix = file_path.relative_to(root).as_posix()
+            try:
+                text = file_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for line_no, line in enumerate(text.splitlines(), start=1):
+                if needle in line.lower():
+                    snippet = line.strip()[:_MAX_LINE_CHARS]
+                    matches.append(f"{rel_posix}:{line_no}: {snippet}")
+                    if len(matches) >= _MAX_GREP_MATCHES:
+                        truncated = True
+                        break
+            if truncated:
+                break
+
+        return {"matches": matches, "total": len(matches), "truncated": truncated}
+
     async def run_kb_read_tool(raw_args: dict[str, Any]) -> dict[str, object]:
+        """
+         kb_read(rel_path: str, start_line: int = 1, max_lines: int = 80)：读取指定文件片段，附带总行数与 truncated 标记（单次最多读取 120 行，防一次读几万行炸上下文）。
+        :param raw_args:
+        :return:
+        """
         arguments = KbReadInput.model_validate(raw_args)
-        return registry.read_for_model(arguments.load_ref)
+        target = _resolve_safe_path(root, arguments.rel_path)
+        if not target.is_file():
+            raise ValueError(f"文件不存在或不是普通文件: {arguments.rel_path}")
+
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+        total_lines = len(lines)
+        limit = min(arguments.max_lines, _MAX_READ_LINES)
+        start_idx = arguments.start_line - 1
+        end_idx = start_idx + limit
+        sliced = lines[start_idx:end_idx]
+
+        content = "\n".join(
+            f"{line_no}: {line}"
+            for line_no, line in enumerate(sliced, start=arguments.start_line)
+        )
+        return {
+            "rel_path": target.relative_to(root).as_posix(),
+            "start_line": arguments.start_line,
+            "end_line": min(end_idx, total_lines),
+            "total_lines": total_lines,
+            "truncated": end_idx < total_lines,
+            "content": content,
+        }
 
     file_tool_list.append(ToolSpec(
         name="kb_glob",
