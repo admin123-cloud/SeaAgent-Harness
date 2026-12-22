@@ -155,7 +155,7 @@ def build_file_tools(kb_root: Path) -> list[ToolSpec]:
             if truncated:
                 break
 
-        return {"matches": matches, "total": len(matches), "truncated": truncated}
+        return {"matches": matches, "returned": len(matches), "truncated": truncated}
 
     async def run_kb_read_tool(raw_args: dict[str, Any]) -> dict[str, object]:
         """
