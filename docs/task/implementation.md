@@ -9,9 +9,9 @@
 | 项目 | SRE Agent |
 | 规范方式 | SDD（Specification-Driven Development） |
 | 当前版本 | V0.1 基础层 |
-| 当前日期 | 2026-12-21 |
+| 当前日期 | 2026-12-22 |
 | 总体状态 | `IN_PROGRESS` |
-| 当前主线 | 阶段二切片一（SDD-015）：`15.0`/`15.1a`/`15.1c`（`w2-02`）、`w2-03`、`15.1b`（`w2-04`/`w2-05`）与 `w2-06`（Skills 精读）已全部 `DONE` → 推进 `w2-07`（文件型知识库 `file_tools.py`）与 W3 `15.2` 输出脱敏 |
+| 当前主线 | 阶段二切片一（SDD-015）：`15.0`/`15.1a`/`15.1c`（`w2-02`）、`w2-03`、`15.1b`（`w2-04`/`w2-05`）、`w2-06`（Skills 精读）与 `w2-07`（文件型知识库 `file_tools.py`）已全部 `DONE` → 推进 `w2-08`（U1b+U2a 考察 a2）与 W3 `15.2` 输出脱敏 |
 
 ## 2. 状态与更新规则
 
@@ -669,6 +669,7 @@ Kubernetes 访问形态（用户同意首选 A；备选的比较保留如下）�
 | 2026-12-17 | SDD-015 / 15.1b | `15.1b` 前半（`w2-04` 提交 `2da2493`，工作台 `acc-20261217-002` 验收 `8.1/10` 通过）：完成 `SREWebApp.test_mcp_connection`、`connect_and_list_pods` 异步释放兜底、错误分类脱敏与 `verify_web_mcp.py` 离线回归（连接测试结果仅返回前端，不入 `IncidentRepository` 或模型上下文）；`15.1b` 整体保持 `IN_PROGRESS`，焦点推进至 `w2-05`（真集群端到端 + `401` 分类 + `mcp_guard` 指纹基线成对接入） | 本机实跑 `compileall -q src`、`verify_web_mcp`、`verify_mcp_config`、`verify_mcp_guard`、`verify_registry` 全部 5/5 退出码 0，包依赖 AST 扫描 0 违规；记录 2 处非阻塞微瑕（`src/web_app.py:106` 判空顺序与 `verify_web_mcp.py:77,90` 断言）待 `w2-05` 前顺手修补 |
 | 2026-12-21 | SDD-015 / 15.1b | `15.1b` 后半（`w2-05` 提交 `db73b07`，工作台 `acc-20261221-001` 验收 `8.3/10` 通过）正式转 `DONE`：`ToolRegistry.execute` 显式捕获 `MCPAuthError` 映射 `error_type="auth_failed"` 且兜底去 `{exc}` 原文；`verify_web_mcp.py` 补齐 `MCPAuthError` 与假阳性 `'401'` + `FAKE_TOKEN_XYZ_999` 脱敏断言；`load_baseline_hashes` 抽单点并以 `_ROOT_DIR` 锚定相对路径（消除 CWD 敏感隐患，报错仅含 `p.name`）；完成真集群、错 token、namespace 隔离及 4 道渐进式上线闸门复验 | 本机实跑 `compileall -q src`、`verify_mcp_guard`、`verify_mcp_config`、`verify_web_mcp`、`verify_mcp_client --live`（`src/` 目录，成功转换 4 个只读工具）、AST 依赖方向扫描全部 6/6 退出码 0；`git diff d9c6b0e..db73b07` 凭据扫描 0 命中 |
 | 2026-12-21 | 学习主线 / w2-06 | `w2-06`（精读 Hello-Agents Extra05 + Extra08，对照 `src/skills/`）验收通过（工作台 `acc-20261221-002`，`8.4/10` / 投入 77 分钟）：掌握 Skills 与 MCP 互补分工、渐进式披露（L1/L2/L3）、`registry.py` → `read_skill.py` 两层加载链与 `SKILL.md` / `references/` 拆分规划；补强 `skill://` 防路径泄露/穿越与 `summaries()` + `_load_visible()` 双处校验（防猜 `load_ref` 与 TOCTOU）直觉；焦点推进至 `w2-07` | 概念/代码阅读类任务，核对 `qa-20261221-002` 与 `acc-20261221-002`（均已 `resolved`）；遗留 `pod-diagnosis/SKILL.md:72` 旧工具名待后续对齐 `mcp__k8s__*` |
+| 2026-12-22 | 学习主线 / w2-07 | `w2-07`（文件型知识库实践，提交 `318b140`，工作台 `acc-20261222-001` 验收 `8.2/10` / 投入 120 分钟）正式完成：新增 `src/tools/file_tools.py`（`kb_glob`/`kb_grep`/`kb_read` 三个只读 `ToolSpec(source="builtin")`，`_iter_safe_files` 返回已 `resolve()` 的 `list[Path]` + `is_relative_to()` 沙箱、双层截断与服务端 `max_lines<=120` 钳位）、`src/skills/builtin/kubernetes/pod-diagnosis/references/` 4 篇只读排障手册与 `src/scripts/verify_file_tools.py`（7 条断言）；焦点推进至 `w2-08` | 本机实跑 `verify_file_tools.py`（7/7 `ALL CHECKS PASSED`）、真实 `references/` 目录联调、`kb_grep` 30 条/200 字符截断、Windows/UNC/`..` 拦截、真实 symlink 逃逸拦截、AST 依赖方向扫描（仅 `typing`/`pathlib`/`tools.registry`/`pydantic`）与脱敏扫描全部通过；遗留非阻塞微瑕：`kb_grep` 返回字段 `"total"` 语义建议改 `"returned"`、`kb_read` 越界 `end_line` 收口、`bootstrap.py` 暂未挂载 `build_file_tools` |
 
 ## 9. 阻塞与风险
 
