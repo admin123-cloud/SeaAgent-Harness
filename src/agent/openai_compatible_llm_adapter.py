@@ -1,5 +1,5 @@
 import json
-from typing import TypedDict, Literal
+from typing import TypedDict, Literal, NotRequired,Any
 from dataclasses import dataclass
 from openai import (
     APIConnectionError,
@@ -19,8 +19,9 @@ from model.errors.llm_errors import (
 )
 from pydantic import TypeAdapter,ValidationError
 from config.llm_settings import LLMSettings
-from model.models import AgentDecision
+from model.models import AgentDecision,ToolCall,ToolCallDecision,FinalDecision
 from model.request import DecisionRequest
+from model.response.decision_response import DecisionResponse
 
 # 语法错误时重试次数  先写常量，之后再进 settings
 MAX_FORMAT_ATTEMPTS = 2
@@ -36,51 +37,105 @@ class FormatStats:
 
 class Message(TypedDict):
     role:Literal["system", "user", "assistant","tool"]
-    content:str
+    content:str| None # 但 tool 角色实际必须为 str
+    tool_calls: NotRequired[list[ToolCall]]# 仅 assistant 使用
+    tool_call_id:NotRequired[str]# 仅 tool 使用，且必须与前置 tool_calls[].id 匹配
+
+def _build_tools(request):
+    available_tools = request.context.get("available_tools", [])
+    openai_tools = []
+    for name, spec in available_tools:
+        openai_tools.append({
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": spec.get("description", ""),
+                "parameters": spec.get("input_schema", {})
+            }
+        })
+    return openai_tools
 
 def _build_message(request) -> list[Message]:
+    """把 request.context.get("agent_history", []) 中的 tool_call / tool_result 轮次
+    翻译为标准 assistant（带 tool_calls）与 tool（带 tool_call_id、content=json.dumps(...)）；注意不要把 available_tools 原文重复塞进 user JSON 浪费 Token。
+    """
+    system_prompt = (""
+        "你是 SRE 辅助决策模型。\n"
+        "只返回一个合法 JSON 对象，不要返回 Markdown、代码块或其他说明。\n"
+        "根对象只能使用以下两种格式之一。\n\n"
+                        
+        "信息足够可以直接给出结论时，只返回一个合法JSON对象：\n"
+        '{"kind":"final","response":{'
+            '"summary":"诊断结论",'
+            '"findings":["发现1","发现2"],'
+            '"evidence_ids":[],'
+            '"confidence":0.9,'
+            '"recommendations":["建议1"]'
+        "}}\n"
+                     
+        "findings、recommendations、evidence_ids 的每个元素都必须是字符串，不要使用对象。\n\n"       
+        "上下文中的 available_skills 是可用的 Skill 手册目录。\n"
+        "agent_history 是已经执行过的工具调用及其结果；已经在其中出现过的 skill 不要重复加载，直接按其指引给出 final\n"
+        "当问题匹配某个 skill 的 description 时，先用 tool_call 调用 read_skill 工具"
+        "（参数用该 skill 的 load_ref）加载完整指引，再按指引组织诊断。\n\n"
+                        
+        "需要外部信息时返回 kind=tool_call；"
+        "信息足够时返回 kind=final。"
+        "字符串内部不要出现英文双引号，需要引用用「」")
+
     request_data = request.model_dump(mode="json")
-    return [
-            #系统提示词
-                {
-                    "role": "system",
-                    "content": (
-                        "你是 SRE 辅助决策模型。\n"
-                        "只返回一个合法 JSON 对象，不要返回 Markdown、代码块或其他说明。\n"
-                        "根对象只能使用以下两种格式之一。\n\n"
-                        
-                        "格式一：需要调用工具时：\n"
-                        '{"kind":"tool_call","tool_calls":['
-                        '{"call_id":"call-001",'
-                        '"tool_name":"read_skill",'
-                        '"arguments":{"load_ref":"skill://<skill_id>"}}'
-                        "]}\n\n"
-                        
-                        "格式二：可以直接给出结论时：\n"
-                        '{"kind":"final","response":{'
-                        '"summary":"诊断结论",'
-                        '"findings":["发现1","发现2"],'
-                        '"evidence_ids":[],'
-                        '"confidence":0.9,'
-                        '"recommendations":["建议1"]'
-                        "}}\n"
-                        "findings、recommendations、evidence_ids 的每个元素都必须是字符串，不要使用对象。\n\n"
-                        
-                        "上下文中的 available_skills 是可用的 Skill 手册目录。\n"
-                        "agent_history 是已经执行过的工具调用及其结果；已经在其中出现过的 skill 不要重复加载，直接按其指引给出 final\n"
-                        "当问题匹配某个 skill 的 description 时，先用 tool_call 调用 read_skill 工具"
-                        "（参数用该 skill 的 load_ref）加载完整指引，再按指引组织诊断。\n\n"
-                        
-                        "需要外部信息时返回 kind=tool_call；"
-                        "信息足够时返回 kind=final。"
-                        "字符串内部不要出现英文双引号，需要引用用「」"
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(request_data, ensure_ascii=False),
-                },
-            ]
+    context = dict(request_data.get("context") or {})
+    history = context.pop("agent_history", []) or []
+    context.pop("available_tools", None)
+    request_data["context"] = context
+    messages: list[Message] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": json.dumps(request_data, ensure_ascii=False)},
+    ]
+    for entry in history:
+        kind = entry.get("kind")
+        if kind == "tool_call":
+            # TODO: 把 entry["tool_calls"] 映射为 OpenAI tool_calls 列表
+            # （id=call_id, type="function", function={"name": tool_name, "arguments": json.dumps(arguments, ensure_ascii=False)}）
+            # append {"role": "assistant", "content": None, "tool_calls": [...]}
+            ...
+        elif kind == "tool_result":
+            # TODO: 遍历 entry["results"]，每条 append {"role": "tool", "tool_call_id": r["call_id"], "content": json.dumps(r, ensure_ascii=False)}
+            ...
+    return messages
+
+def _parse_tool_calls(raw_tool_calls, finish_reason) -> ToolCallDecision:
+    parsed_calls: list[ToolCall] = []
+    for tc in raw_tool_calls:
+        pass
+        # TODO:
+        # 1. call_id = tc.id; tool_name = tc.function.name; raw_args = tc.function.arguments or "{}"
+        # 2. try: args = json.loads(raw_args)  except json.JSONDecodeError as exc: 抛 LLMOutputError(..., finish_reason=finish_reason, error_summary=[...]) from exc
+        # 3. 检查 isinstance(args, dict)（防模型把 arguments 返回成 list/str/null）
+        # 4. parsed_calls.append(ToolCall(call_id=call_id, tool_name=tool_name, arguments=args))
+    return ToolCallDecision(tool_calls=parsed_calls)
+
+def _parse_final(content, finish_reason) -> FinalDecision:
+    try:
+        resp = DecisionResponse.model_validate_json(content)
+        return FinalDecision(response=resp)
+    except ValidationError as exc:
+        summary = []
+        for e in exc.errors()[:5]:
+            loc = ".".join(str(p) for p in e["loc"]) or "<root>"
+            item = f"{loc}:{e['type']}"
+            if e["type"] == "json_invalid":
+                # 只含位置信息，不含输入内容
+                item += f" ({e['msg']})"
+            summary.append(item)
+        raise LLMOutputError(
+            "模型响应不符合 AgentDecision  格式",
+            raw_preview=content[:300],
+            raw_tail=content[-200:],
+            raw_length=len(content),
+            finish_reason=finish_reason,
+            error_summary=summary,
+        ) from exc
 
 def _parse(content, finish_reason) -> AgentDecision:
     try:
@@ -125,14 +180,40 @@ class OpenAICompatibleLLMAdapter:
         self.stats = FormatStats()
 
 
-    async def _complete(self,messages:list[Message]) -> tuple[str, str]:
+    async def _complete(
+            self,
+            messages:list[Message],
+            tools: list[dict[str, Any]] | None = None,
+    ) -> tuple[str, list[Any] | None, str]:
+        """
+        传 tools=tools（当非空）；关键判空坑：finish_reason == "tool_calls" 时 choice.message.content 允许为空/None，判空必须写 if not content and not tool_calls:！
+        :param messages:
+        :return:
+        """
+        kwargs: dict[str, Any] = {
+            "model": self.settings.model,
+            "messages": messages,
+            "stream": False,
+        }
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
         try:
-            # d2 发送请求
-            completion = await  self.client.chat.completions.create(
-                model=self.settings.model,
-                messages=messages,
-                stream=False
-            )
+            # try/except 保持你原来的 5 个异常映射不变（raise ... from exc）
+            completion = await self.client.chat.completions.create(**kwargs)
+            if not completion.choices:
+                raise LLMProviderError("模型响应没有 choices")
+
+            choice = completion.choices[0]
+            content = choice.message.content or ""
+            tool_calls = choice.message.tool_calls or None
+            finish_reason = choice.finish_reason or "stop"
+
+            # 关键坑：tool_calls 非空时 content 允许为空/None！不能只判 content 为空
+            if not content.strip() and not tool_calls:
+                raise LLMOutputError("模型响应内容与 tool_calls 同时为空", finish_reason=finish_reason)
+            return content, tool_calls, finish_reason
+
         except APITimeoutError as exc:
             raise LLMTimeoutError(f"模型请求超时:{exc}") from exc
         except (AuthenticationError, PermissionDeniedError) as exc:
@@ -144,27 +225,28 @@ class OpenAICompatibleLLMAdapter:
         except APIStatusError as exc:
             raise LLMProviderError(f"网关返回 HTTP {exc.status_code}") from exc
 
-        # 到这里 completion 一定存在
-        if not completion.choices:
-            raise LLMProviderError("模型响应没有 choices")
-
-        choice = completion.choices[0]
-        content = choice.message.content or ""
-        if not content or not content.strip():
-            raise LLMOutputError("模型响应内容为空")
-        return content, choice.finish_reason or "stop"
-
-
     async def decide(self,request: DecisionRequest) -> AgentDecision:
+        """
+        若返回 tool_calls → 映射为 ToolCallDecision（校验每项 arguments 是合法 JSON object，非正则硬猜）；
+        若无 tool_calls → 按 FinalDecision / Response 解析并保留 finish_reason == "length" 直接抛 LLMOutputError。
+        :param request:
+        :return:
+        """
         self.stats.decisions += 1
         # d1 请求模型 自动添加提示词
+        tool_specs = _build_tools(request)
         messages = _build_message(request)
         # d2 对模型请求记录次数 语法问题兜底自动重试
         for attempt in range(1,MAX_FORMAT_ATTEMPTS+1):
-            content,finish_reason = await self._complete(messages)
+            content, tool_calls, finish_reason =  await self._complete(messages,tool_specs)
             try:
-                # d3 解析大模型的相应信息
-                decision = _parse(content,finish_reason)
+                if finish_reason == "length":
+                    self.stats.failed += 1
+                    raise LLMOutputError("模型返回信息过长", finish_reason="length")
+                if tool_calls:
+                    decision = _parse_tool_calls(tool_calls, finish_reason)
+                else:
+                    decision = _parse_final(content, finish_reason)
                 return decision
             except LLMOutputError as exc:
                 if finish_reason == "length" or  attempt == MAX_FORMAT_ATTEMPTS:
