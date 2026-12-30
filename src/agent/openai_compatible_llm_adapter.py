@@ -34,6 +34,7 @@ class FormatStats:
     decisions: int = 0  # decide() 被调用的次数
     retried: int = 0  # 至少触发过一次重试的决策数
     failed: int = 0  # 最终仍然格式失败的决策数
+    native_tool_calls: int = 0  # 新增：统计走了几次原生 tool_calls 分支
 
 class Message(TypedDict):
     role:Literal["system", "user", "assistant","tool"]
@@ -44,13 +45,13 @@ class Message(TypedDict):
 def _build_tools(request):
     available_tools = request.context.get("available_tools", [])
     openai_tools = []
-    for name, spec in available_tools:
+    for tool_spec in available_tools:
         openai_tools.append({
             "type": "function",
             "function": {
-                "name": name,
-                "description": spec.get("description", ""),
-                "parameters": spec.get("input_schema", {})
+                "name": tool_spec["name"],
+                "description": tool_spec.get("description", ""),
+                "parameters": tool_spec.get("input_schema", {})
             }
         })
     return openai_tools
@@ -59,34 +60,36 @@ def _build_message(request) -> list[Message]:
     """把 request.context.get("agent_history", []) 中的 tool_call / tool_result 轮次
     翻译为标准 assistant（带 tool_calls）与 tool（带 tool_call_id、content=json.dumps(...)）；注意不要把 available_tools 原文重复塞进 user JSON 浪费 Token。
     """
-    system_prompt = (""
-        "你是 SRE 辅助决策模型。\n"
-        "只返回一个合法 JSON 对象，不要返回 Markdown、代码块或其他说明。\n"
-        "根对象只能使用以下两种格式之一。\n\n"
-                        
-        "信息足够可以直接给出结论时，只返回一个合法JSON对象：\n"
-        '{"kind":"final","response":{'
-            '"summary":"诊断结论",'
-            '"findings":["发现1","发现2"],'
-            '"evidence_ids":[],'
-            '"confidence":0.9,'
-            '"recommendations":["建议1"]'
-        "}}\n"
-                     
-        "findings、recommendations、evidence_ids 的每个元素都必须是字符串，不要使用对象。\n\n"       
-        "上下文中的 available_skills 是可用的 Skill 手册目录。\n"
-        "agent_history 是已经执行过的工具调用及其结果；已经在其中出现过的 skill 不要重复加载，直接按其指引给出 final\n"
-        "当问题匹配某个 skill 的 description 时，先用 tool_call 调用 read_skill 工具"
-        "（参数用该 skill 的 load_ref）加载完整指引，再按指引组织诊断。\n\n"
-                        
-        "需要外部信息时返回 kind=tool_call；"
-        "信息足够时返回 kind=final。"
-        "字符串内部不要出现英文双引号，需要引用用「」")
-
     request_data = request.model_dump(mode="json")
     context = dict(request_data.get("context") or {})
+    skills = context.pop("available_skills", []) or []
+    skills_json = json.dumps(skills, ensure_ascii=False)
+    system_prompt = (
+        "你是 SRE 辅助决策模型。\n"
+        "你可以调用系统提供的工具函数获取 Skill 指引或外部信息；"
+        "需要调用工具时，请直接使用原生工具调用（function calling），"
+        "绝对不要在文本内容里手写 tool_call JSON。\n\n"
+        "以下是可用的 Skill 手册目录（available_skills）：\n"
+        f"{skills_json}\n\n"
+        "工作规则：\n"
+        "1. 当问题匹配某个 skill 的 description 时，优先调用 read_skill 工具"
+        "（参数 load_ref 填对应 skill 的 load_ref）加载完整指引，再按指引组织诊断。\n"
+        "2. 如果对话历史中的工具结果里已经加载过某个 skill，不要重复调用 read_skill，"
+        "直接按其指引给出最终结论。\n\n"
+        "当你掌握的信息足够给出最终结论（不再需要调用工具）时，"
+        "只返回一个合法 JSON 对象，不要返回 Markdown、代码块或其他说明，格式如下：\n"
+        '{"summary":"诊断结论",'
+        '"findings":["发现1","发现2"],'
+        '"evidence_ids":[],'
+        '"confidence":0.9,'
+        '"recommendations":["建议1"]}\n'
+        "要求：findings、recommendations、evidence_ids 的每个元素都必须是字符串，不要使用对象；"
+        "字符串内部不要出现英文双引号，需要引用时使用「」。"
+    )
+
     history = context.pop("agent_history", []) or []
-    context.pop("available_tools", None)
+    context.pop("available_tools", None)  # 直接塞入api接口
+    context.pop("available_skills", None)  # 塞进system 不在赛进user
     request_data["context"] = context
     messages: list[Message] = [
         {"role": "system", "content": system_prompt},
@@ -95,10 +98,21 @@ def _build_message(request) -> list[Message]:
     for entry in history:
         kind = entry.get("kind")
         if kind == "tool_call":
-            # TODO: 把 entry["tool_calls"] 映射为 OpenAI tool_calls 列表
-            # （id=call_id, type="function", function={"name": tool_name, "arguments": json.dumps(arguments, ensure_ascii=False)}）
-            # append {"role": "assistant", "content": None, "tool_calls": [...]}
-            ...
+            #把 entry["tool_calls"] 映射为 OpenAI tool_calls 列表
+            tool_call_openai = [
+                {
+                    "id":tc["call_id"],
+                    "type": "function",
+                    "function":{
+                        "name":tc["tool_name"],
+                        "arguments": json.dumps(tc["arguments"], ensure_ascii=False),
+                    }
+                }
+                for tc in entry["tool_calls"]
+            ]
+            messages.append(
+                {"role": "assistant", "content": None,"tool_calls": tool_call_openai},
+            )
         elif kind == "tool_result":
             # TODO: 遍历 entry["results"]，每条 append {"role": "tool", "tool_call_id": r["call_id"], "content": json.dumps(r, ensure_ascii=False)}
             ...
@@ -106,13 +120,31 @@ def _build_message(request) -> list[Message]:
 
 def _parse_tool_calls(raw_tool_calls, finish_reason) -> ToolCallDecision:
     parsed_calls: list[ToolCall] = []
-    for tc in raw_tool_calls:
-        pass
-        # TODO:
-        # 1. call_id = tc.id; tool_name = tc.function.name; raw_args = tc.function.arguments or "{}"
-        # 2. try: args = json.loads(raw_args)  except json.JSONDecodeError as exc: 抛 LLMOutputError(..., finish_reason=finish_reason, error_summary=[...]) from exc
-        # 3. 检查 isinstance(args, dict)（防模型把 arguments 返回成 list/str/null）
-        # 4. parsed_calls.append(ToolCall(call_id=call_id, tool_name=tool_name, arguments=args))
+    for tool_call in raw_tool_calls:
+        call_id = tool_call.id
+        tool_name = tool_call.function.name
+        raw_args = tool_call.function.arguments or "{}"
+
+        try:
+            args = json.loads(raw_args)
+        except json.decoder.JSONDecodeError as exc:
+            raise LLMOutputError(
+                finish_reason=finish_reason,
+                error_summary=[f"Invalid JSON arguments for tool {tool_name}: {exc}"]
+            ) from exc
+        # 2. 防模型返回 list/str/null
+        if not isinstance(args, dict):
+            raise LLMOutputError(
+                finish_reason=finish_reason,
+                error_summary=[
+                        f"Arguments must be a JSON object/dict for tool {tool_name}, got {type(args).__name__}"]
+            )
+        # 3. 构造 ToolCall
+        parsed_calls.append(ToolCall(
+            call_id=call_id,
+            tool_name=tool_name,
+            arguments=args
+        ))
     return ToolCallDecision(tool_calls=parsed_calls)
 
 def _parse_final(content, finish_reason) -> FinalDecision:
@@ -244,6 +276,7 @@ class OpenAICompatibleLLMAdapter:
                     self.stats.failed += 1
                     raise LLMOutputError("模型返回信息过长", finish_reason="length")
                 if tool_calls:
+                    self.stats.native_tool_calls += 1
                     decision = _parse_tool_calls(tool_calls, finish_reason)
                 else:
                     decision = _parse_final(content, finish_reason)

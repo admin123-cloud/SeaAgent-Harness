@@ -170,6 +170,15 @@ def build_file_tools(kb_root: Path) -> list[ToolSpec]:
 
         lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
         total_lines = len(lines)
+        if arguments.start_line > total_lines:
+            return {
+                "rel_path": target.relative_to(root).as_posix(),
+                "start_line": arguments.start_line,
+                "end_line": total_lines,
+                "total_lines": total_lines,
+                "truncated": False,
+                "content": "",
+            }
         limit = min(arguments.max_lines, _MAX_READ_LINES)
         start_idx = arguments.start_line - 1
         end_idx = start_idx + limit

@@ -4,7 +4,7 @@ from bootstrap import build_deps
 from model.enums import DecisionTask
 from model.request import DecisionRequest
 from model.models import FinalDecision,ToolCallDecision,ToolCall
-from .run_once import RecordingLLM,run_once
+from scripts.run_once import RecordingLLM,run_once
 
 EXIT_OK, EXIT_WIRING, EXIT_MODEL = 0, 1, 2
 

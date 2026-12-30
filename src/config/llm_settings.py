@@ -1,10 +1,14 @@
+from pathlib import Path
 from pydantic_settings import BaseSettings,SettingsConfigDict
 from pydantic import AnyHttpUrl,SecretStr,Field
+
+_ROOT_DIR = Path(__file__).resolve().parents[2]
+_ROOT_ENV = _ROOT_DIR / ".env"
 
 class LLMSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix = 'LLM_',
-        env_file=".env",
+        env_file=str(_ROOT_ENV),
         env_file_encoding="utf-8",
         str_strip_whitespace = True,
         extra = "ignore",

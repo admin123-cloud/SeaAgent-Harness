@@ -47,6 +47,10 @@ async def run_checks() -> None:
             ToolCall(call_id="m-2", tool_name="kb_grep", arguments={"keyword": "events_list"})
         )
         expect(r2.success and "crashloop.md" in str(r2.data), f"kb_grep 失败: {r2}")
+        expect(
+            "returned" in r2.data and r2.data["returned"] == len(r2.data["matches"]),
+            f"kb_grep returned 字段缺失或计数不符: {r2.data}",
+        )
 
         # 3. kb_read 按行分页读取
         r3 = await reg.execute(
@@ -82,6 +86,15 @@ async def run_checks() -> None:
             ToolCall(call_id="m-7", tool_name="kb_glob", arguments={"pattern": "../**/*.md"})
         )
         expect((not r7.success) and r7.data == {}, f"kb_glob 路径穿越未被拦截: {r7}")
+        # 8. kb_read start_line 超过 total_lines -> 安全返回空内容且 truncated=False
+        r8 = await reg.execute(
+            ToolCall(call_id="m-8", tool_name="kb_read", arguments={"rel_path": "k8s/crashloop.md", "start_line": 999})
+        )
+        expect(
+            r8.success and r8.data["content"] == "" and r8.data["truncated"] is False and r8.data["end_line"] ==
+            r8.data["total_lines"],
+            f"kb_read 越界 start_line 收口失败: {r8}",
+        )
 
     print("verify_file_tools: ALL CHECKS PASSED")
 
