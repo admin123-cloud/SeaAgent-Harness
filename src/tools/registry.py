@@ -6,7 +6,7 @@ from time import perf_counter
 from typing import Any
 from typing import Literal
 from pydantic import ValidationError
-
+from .redaction import OutputRedactor
 from model.errors import ToolNotFoundError,ToolInputValidationError,MCPAuthError
 from model.models import ToolCall, ToolResult
 
@@ -169,8 +169,10 @@ class ToolRegistry:
             - 工具异常不能直接打穿 Agent Runtime；
             - 最终统一转换成 ToolResult。
     """
-    def __init__(self):
+    def __init__(self, redactor: OutputRedactor | None = None):
         self._specs : dict[str, ToolSpec] = {}
+        # Fail-Safe 默认强制开启脱敏与截断管道，确保内置与 MCP 工具均无法绕过
+        self._redactor: OutputRedactor = redactor or OutputRedactor()
 
 
     def register(self,spec:ToolSpec) -> None:
@@ -188,27 +190,39 @@ class ToolRegistry:
         return list(self._specs.values())
 
 
-    async def execute(self,tool_call:ToolCall)-> ToolResult:
+    async def execute(self, tool_call: ToolCall) -> ToolResult:
         # step1 启动耗时
         started = perf_counter()
         try:
             # step2 查询工具
             toolspec = self.get(tool_call.tool_name)
-            # step3 校验参数辅助函数（检查isinstance(tool_call.arguments, dict)、required必填键存在、基础类型匹配）；
+            # step3 校验参数
             validate_arguments_by_schema(tool_call.arguments, toolspec.input_schema)
             # step4 执行工具调用
-            data = await asyncio.wait_for(
+            raw_data = await asyncio.wait_for(
                 toolspec.handler(tool_call.arguments),
-                timeout=toolspec.timeout_seconds
+                timeout=toolspec.timeout_seconds,
             )
+            # step5 统一出口脱敏 + 先脱敏后截断（内置与 MCP 工具均不可绕过）
+            outcome = self._redactor.redact_value(raw_data)
+            safe_data = outcome.value if isinstance(outcome.value, dict) else {"value": outcome.value}
+
+            flags: list[str] = []
+            if outcome.redacted:
+                flags.append("已脱敏")
+            if outcome.truncated:
+                flags.append("已截断")
+            summary = f"工具执行成功（{'，'.join(flags)}）" if flags else "工具执行成功"
 
             return ToolResult(
-                call_id = tool_call.call_id,
-                tool_name = tool_call.tool_name,
-                data = data,
-                elapsed_ms = int((perf_counter() - started) * 1000),
+                call_id=tool_call.call_id,
+                tool_name=tool_call.tool_name,
+                data=safe_data,
+                elapsed_ms=int((perf_counter() - started) * 1000),
                 success=True,
-                summary = "工具执行成功"
+                summary=summary,
+                redacted=outcome.redacted,
+                truncated=outcome.truncated,
             )
         except ToolNotFoundError:
             return self._failure_result(
@@ -217,7 +231,7 @@ class ToolRegistry:
                 "工具未注册",
                 "tool_not_found_error",
             )
-        except (ToolInputValidationError,ValidationError):
+        except (ToolInputValidationError, ValidationError):
             return self._failure_result(
                 tool_call,
                 started,
@@ -238,7 +252,7 @@ class ToolRegistry:
                 "MCP 工具鉴权失败",
                 "auth_failed",
             )
-        except Exception as exc:
+        except Exception:
             return self._failure_result(
                 tool_call,
                 started,
@@ -246,19 +260,23 @@ class ToolRegistry:
                 "handler_error",
             )
 
-    @staticmethod
     def _failure_result(
-            tool_call: ToolCall,
-            started: float,
-            summary: str,
-            error_type: str,
+        self,
+        tool_call: ToolCall,
+        started: float,
+        summary: str,
+        error_type: str,
     ) -> ToolResult:
+        # 异常路径的 summary 同样经过脱敏与截断，杜绝错误消息带出敏感信息
+        safe_summary = self._redactor.redact_text(summary)
         return ToolResult(
             call_id=tool_call.call_id,
             tool_name=tool_call.tool_name,
             success=False,
-            summary=summary,
+            summary=str(safe_summary.value),
             data={},
             error_type=error_type,
             elapsed_ms=int((perf_counter() - started) * 1000),
+            redacted=safe_summary.redacted,
+            truncated=safe_summary.truncated,
         )
