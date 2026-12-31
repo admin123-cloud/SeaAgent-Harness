@@ -17,7 +17,7 @@ from model.errors.llm_errors import (
     LLMTimeoutError,
     LLMOutputError,
 )
-from pydantic import TypeAdapter,ValidationError
+from pydantic import ValidationError
 from config.llm_settings import LLMSettings
 from model.models import AgentDecision,ToolCall,ToolCallDecision,FinalDecision
 from model.request import DecisionRequest
@@ -286,7 +286,7 @@ class OpenAICompatibleLLMAdapter:
                     decision = _parse_final(content, finish_reason)
                 return decision
             except LLMOutputError as exc:
-                if finish_reason == "length" or  attempt == MAX_FORMAT_ATTEMPTS:
+                if exc.finish_reason == "length" or attempt == MAX_FORMAT_ATTEMPTS:
                     exc.attempts = attempt
                     self.stats.failed += 1
                     raise
