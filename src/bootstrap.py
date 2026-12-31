@@ -3,7 +3,7 @@ from pathlib import Path
 
 from config import MCPSettings,load_mcp_settings
 from skills import FileSkillStore,SkillRegistry
-from tools import ToolRegistry
+from tools import ToolRegistry,build_file_tools,OutputRedactor,RedactionConfig
 from skills.read_skill import build_read_skill_spec
 
 
@@ -23,7 +23,12 @@ def build_deps() -> AgentDeps:
         builtin=FileSkillStore(src_dir / "skills" / "builtin", source="builtin", read_only=True),
         team=FileSkillStore(src_dir.parent / ".sre-agent-data" / "skills"),
     )
-    tool_registry = ToolRegistry()
-    tool_registry.register(build_read_skill_spec(skill_registry))
 
-    return AgentDeps(tool_registry, skill_registry,load_mcp_settings())
+    mcp_settings = load_mcp_settings()
+    redactor = OutputRedactor(RedactionConfig(exact_secrets=_collect_static_secrets(mcp_settings)))
+    tool_registry = ToolRegistry(redactor = redactor)
+    tool_registry.register(build_read_skill_spec(skill_registry))
+    for spec in build_file_tools(src_dir / "skills" / "builtin" / "kubernetes" / "pod-diagnosis" / "references"):
+        tool_registry.register(spec)
+
+    return AgentDeps(tool_registry, skill_registry,mcp_settings)

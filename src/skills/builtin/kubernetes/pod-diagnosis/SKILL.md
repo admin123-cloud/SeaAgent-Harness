@@ -69,7 +69,7 @@ metadata:
 
 ## 可用工具
 
-工具名必须以当前请求的 `available_tools` 为准。项目文档中的候选名称包括 `k8s_list_pods`、`k8s_describe_pod`、`k8s_get_events` 和 `k8s_get_pod_logs`；如果当前未提供，停止对应读取并标记为未验证。
+工具名必须以当前请求的 `available_tools` 为准。项目文档中的候选名称包括 `mcp__k8s__k8s_list_pods`、`mcp__k8s__k8s_describe_pod`、`mcp__k8s__k8s_get_events` 和 `mcp__k8s__k8s_get_pod_logs`；如果当前未提供，停止对应读取并标记为未验证。
 
 ## 参考
 
