@@ -25,8 +25,6 @@ from model.response.decision_response import DecisionResponse
 
 # 语法错误时重试次数  先写常量，之后再进 settings
 MAX_FORMAT_ATTEMPTS = 2
-# 创建解析器
-_AGENT_DECISION_ADAPTER = TypeAdapter(AgentDecision)
 
 
 @dataclass
@@ -62,7 +60,7 @@ def _build_message(request) -> list[Message]:
     """
     request_data = request.model_dump(mode="json")
     context = dict(request_data.get("context") or {})
-    skills = context.pop("available_skills", []) or []
+    skills = context.pop("available_skills", []) or []  # 塞进system 不在赛进user
     skills_json = json.dumps(skills, ensure_ascii=False)
     system_prompt = (
         "你是 SRE 辅助决策模型。\n"
@@ -89,7 +87,6 @@ def _build_message(request) -> list[Message]:
 
     history = context.pop("agent_history", []) or []
     context.pop("available_tools", None)  # 直接塞入api接口
-    context.pop("available_skills", None)  # 塞进system 不在赛进user
     request_data["context"] = context
     messages: list[Message] = [
         {"role": "system", "content": system_prompt},
@@ -114,7 +111,7 @@ def _build_message(request) -> list[Message]:
                 {"role": "assistant", "content": None,"tool_calls": tool_call_openai},
             )
         elif kind == "tool_result":
-            # 把 entry["tool_calls"] 映射为 OpenAI tool_calls 列表
+            # 把 entry["results"] 映射为多条 role="tool" 消息
             for result in entry["results"]:
                 messages.append({
                     "role": "tool",
@@ -176,28 +173,7 @@ def _parse_final(content, finish_reason) -> FinalDecision:
                 item += f" ({e['msg']})"
             summary.append(item)
         raise LLMOutputError(
-            "模型响应不符合 AgentDecision  格式",
-            raw_preview=content[:300],
-            raw_tail=content[-200:],
-            raw_length=len(content),
-            finish_reason=finish_reason,
-            error_summary=summary,
-        ) from exc
-
-def _parse(content, finish_reason) -> AgentDecision:
-    try:
-        return _AGENT_DECISION_ADAPTER.validate_json(content)
-    except ValidationError  as exc:
-        summary = []
-        for e in exc.errors()[:5]:
-            loc = ".".join(str(p) for p in e["loc"]) or "<root>"
-            item = f"{loc}:{e['type']}"
-            if e["type"] == "json_invalid":
-                # 只含位置信息，不含输入内容
-                item += f" ({e['msg']})"
-            summary.append(item)
-        raise LLMOutputError(
-        "模型响应不符合 AgentDecision  格式",
+            "模型响应不符合 DecisionResponse 格式",
             raw_preview=content[:300],
             raw_tail=content[-200:],
             raw_length=len(content),
@@ -212,6 +188,14 @@ def _correction_message(error_summary: list[str]) -> str:
         "请重新输出，只返回一个合法 JSON 对象，"
         "格式必须与系统提示中的 JSON 格式完全一致，"
         "不要添加 Markdown、代码块或任何解释。"
+    )
+
+def _tool_call_correction_message(error_summary: list[str]) -> str:
+    problems = "；".join(error_summary) or "工具调用参数未通过校验"
+    return (
+        f"你刚才发起的工具调用未执行，参数校验失败：{problems}。\n"
+        "请重新发起本轮工具调用（使用原生 tool_calls），不要改为输出最终结论 JSON；"
+        "每个调用的 arguments 必须是合法的 JSON object，并满足工具参数 schema。"
     )
 
 class OpenAICompatibleLLMAdapter:
@@ -285,14 +269,20 @@ class OpenAICompatibleLLMAdapter:
         messages = _build_message(request)
         # d2 对模型请求记录次数 语法问题兜底自动重试
         for attempt in range(1,MAX_FORMAT_ATTEMPTS+1):
-            content, tool_calls, finish_reason =  await self._complete(messages,tool_specs)
+            content = ""
+            tool_calls = None  # 关键：每轮重置
+            finish_reason = ""
+            stage = "complete"
             try:
+                content, tool_calls, finish_reason = await self._complete(messages, tool_specs)
                 if finish_reason == "length":
                     raise LLMOutputError("模型返回信息过长", finish_reason="length")
                 if tool_calls:
-                    self.stats.native_tool_calls += 1
+                    stage = "tool_parse"
                     decision = _parse_tool_calls(tool_calls, finish_reason)
+                    self.stats.native_tool_calls += 1
                 else:
+                    stage = "final_parse"
                     decision = _parse_final(content, finish_reason)
                 return decision
             except LLMOutputError as exc:
@@ -303,9 +293,20 @@ class OpenAICompatibleLLMAdapter:
                 if attempt == 1:
                     self.stats.retried += 1
                 #  消息中添加错误信息  新建列表，不改原列表
+                if stage == "tool_parse":
+                    correction = _tool_call_correction_message(exc.error_summary)
+                elif stage == "final_parse":
+                    correction = _correction_message(exc.error_summary)
+                else:
+                    # _complete 返回空响应等中间态：不要默认要求最终 JSON
+                    correction = (
+                        "上一条回复为空或无法解析。请根据任务需要重新发起原生工具调用，"
+                        "或输出符合系统提示的最终结论 JSON。"
+                    )
+
                 messages = messages + [
-                    Message(role="assistant",content= content),
-                    Message(role="user", content= _correction_message(exc.error_summary)),
+                    Message(role="assistant", content=content),
+                    Message(role="user", content=correction),
                 ]
         raise LLMOutputError("格式重试次数耗尽")
 
