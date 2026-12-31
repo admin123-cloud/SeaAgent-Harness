@@ -39,7 +39,7 @@ class FormatStats:
 class Message(TypedDict):
     role:Literal["system", "user", "assistant","tool"]
     content:str| None # 但 tool 角色实际必须为 str
-    tool_calls: NotRequired[list[ToolCall]]# 仅 assistant 使用
+    tool_calls: NotRequired[list[dict[str, Any]]]# 仅 assistant 使用
     tool_call_id:NotRequired[str]# 仅 tool 使用，且必须与前置 tool_calls[].id 匹配
 
 def _build_tools(request):
@@ -114,8 +114,21 @@ def _build_message(request) -> list[Message]:
                 {"role": "assistant", "content": None,"tool_calls": tool_call_openai},
             )
         elif kind == "tool_result":
-            # TODO: 遍历 entry["results"]，每条 append {"role": "tool", "tool_call_id": r["call_id"], "content": json.dumps(r, ensure_ascii=False)}
-            ...
+            # 把 entry["tool_calls"] 映射为 OpenAI tool_calls 列表
+            for result in entry["results"]:
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id":result["call_id"],
+                     "content": json.dumps(
+                         {
+                                "success": result["success"],
+                                "summary": result["summary"],
+                                "data": result["data"],
+                                "error_type": result.get("error_type"),
+                            },
+                            ensure_ascii=False,
+                    ),
+                })
     return messages
 
 def _parse_tool_calls(raw_tool_calls, finish_reason) -> ToolCallDecision:
@@ -129,12 +142,14 @@ def _parse_tool_calls(raw_tool_calls, finish_reason) -> ToolCallDecision:
             args = json.loads(raw_args)
         except json.decoder.JSONDecodeError as exc:
             raise LLMOutputError(
+                message="Invalid JSON arguments for tool",
                 finish_reason=finish_reason,
                 error_summary=[f"Invalid JSON arguments for tool {tool_name}: {exc}"]
             ) from exc
         # 2. 防模型返回 list/str/null
         if not isinstance(args, dict):
-            raise LLMOutputError(
+            raise LLMOutputError (
+                message="Arguments must be a JSON object/dict for tool",
                 finish_reason=finish_reason,
                 error_summary=[
                         f"Arguments must be a JSON object/dict for tool {tool_name}, got {type(args).__name__}"]
@@ -195,7 +210,7 @@ def _correction_message(error_summary: list[str]) -> str:
     return (
         f"你上一条回复无法被解析，问题位置：{problems}。\n"
         "请重新输出，只返回一个合法 JSON 对象，"
-        "格式必须与系统提示中的两种格式之一完全一致，"
+        "格式必须与系统提示中的 JSON 格式完全一致，"
         "不要添加 Markdown、代码块或任何解释。"
     )
 
@@ -273,7 +288,6 @@ class OpenAICompatibleLLMAdapter:
             content, tool_calls, finish_reason =  await self._complete(messages,tool_specs)
             try:
                 if finish_reason == "length":
-                    self.stats.failed += 1
                     raise LLMOutputError("模型返回信息过长", finish_reason="length")
                 if tool_calls:
                     self.stats.native_tool_calls += 1
