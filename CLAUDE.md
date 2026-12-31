@@ -46,16 +46,15 @@
 ```text
 src/bootstrap.py               唯一接线点：构造 Tool/Skill 注册表并交给各入口
 src/agent/                     Agent Runtime、模型适配与状态管理
-src/tools/                     Tool 注册表（registry.py）与受控工具实现
-src/skills/                    Skill 存储（store.py）、注册表（registry.py）、read_skill 工具（tool.py）
-src/skills/<group>/<name>/     内置 Skill 包：SKILL.md（模型可读）+ meta.json（Harness 字段）+ 资源文件
-src/config/                    应用配置
+src/tools/                     Tool 注册表（registry.py）、MCP 适配与准入守卫、脱敏管道、只读文件/K8s 摘要工具
+src/skills/                    Skill 存储（store.py）、注册表（registry.py）、read_skill 工具（read_skill.py）
+src/skills/builtin/            内置 Skill 包：SKILL.md（模型可读）+ meta.json（Harness 字段）+ references 手册
+src/config/                    应用配置（LLM / MCP Fail-Closed 配置）
 src/database/                  SQLite 数据库与事件仓储
 src/model/                     请求、响应、状态、错误与领域模型
 src/scripts/                   项目内验证脚本
 src/web_app.py                 本地事件工作台入口
-src/main.py                    命令行演示入口
-.sre-agent-data/               运行期数据（SQLite、团队 Skill 库），不入库
+.sre-agent-data/               运行期数据（SQLite、团队 Skill 库、本地凭据），不入库
 .graphify/                     项目架构关系图、报告与元数据（`cache/` 仅本地保留、不入库）
 scripts/graphify_project.py    使用根目录 .graphify 的 Graphify 包装入口
 docs/PRD.md                   产品需求规格

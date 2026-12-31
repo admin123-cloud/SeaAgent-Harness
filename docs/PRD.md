@@ -365,15 +365,16 @@ V0.1 基础层完成需要同时满足：
 - Incident 工作状态使用本地 SQLite 持久化，默认文件为 `.sre-agent-data/sre-agent.sqlite3`；该目录已由 `.gitignore` 排除。SQLite 使用 Python 标准库 `sqlite3`，不增加第三方依赖。
 - 第一阶段使用 `incidents`、`evidence`、`status_transitions` 三张表保存 Incident 当前状态、证据和状态变更记录；第三阶段的知识库、会话记忆和历史事件检索仍需单独设计。
 - SQLite 访问集中在 `IncidentRepository`。`evidence` 表对 `(incident_id, evidence_id)` 设置复合主键，不能只靠先查询再插入来防重。schema 版本通过 SQLite `PRAGMA user_version` 管理。
-- 2026-10-27：MCP 接入暂缓（用户裁定）。原 MCP Server 只读工具实现已移出仓库，SDD-002 转 `BLOCKED`；仓库仅保留 `src/tools/catalog.py` 工具候选清单（命名约定 `<领域>_<动作>_<对象>`）。FR-001/002/003 的能力要求不变，后续按"直接 ToolRegistry 注册"或"重新立项 MCP Server"两种形态之一实现，进入第二阶段前重新裁定。
+- 2026-10-27：MCP 接入暂缓（用户裁定）。原 MCP Server 只读工具实现已移出仓库，SDD-002 转 `BLOCKED`；当时暂留 `src/tools/catalog.py` 工具候选清单（命名约定 `<领域>_<动作>_<对象>`），后随 2026-11-16 切换至 MCP 适配方案并于 2026-12-31 正式清理移除。FR-001/002/003 的能力要求不变，后续按"直接 ToolRegistry 注册"或"重新立项 MCP Server"两种形态之一实现，进入第二阶段前重新裁定。
 
 - 2026-11-05：威胁模型——模型服务端点按最不可信的情况处理，所有工具输出必须先脱敏再进入模型上下文、事件和数据库（FR-017）。
 - 2026-11-05：凭据库采用“只写不读”的加密存储；主密钥位于 `.sre-agent-data/secrets/master.key` 并在启动时加载；凭据与连接目标分开；复用 SQLite（FR-018，SDD-016）。
 - 2026-11-05：阶段二按切片推进——先做只读 Kubernetes 工具与脱敏（SDD-015，凭据暂从本地配置读取），再做凭据库（SDD-016），最后做服务器只读工具（SDD-017）。切片一采用“直接 ToolRegistry 注册”的形态，仅作为 SDD-002 解除条件之一的落地，不改变 SDD-002 的暂缓状态。
 - 2026-11-05：练手环境为专用测试集群（原生 Kubernetes 1.32.x），允许制造故障；Agent 仍使用专用只读账号，不使用管理员凭据。
-- 2026-11-16（取代 2026-11-09 的 `httpx` 直连决策）：Kubernetes 能力经 MCP client 接入开源 server（选型 `containers/kubernetes-mcp-server`，本地固定版本部署，stdio 传输），Harness 不再手写 Kubernetes 接口；Harness 负责工具抽象（来源 `builtin|mcp`）、白名单、工具定义哈希基线、参数校验、结果脱敏与摘要；运行时自生成工具不在当前计划内，仅保留来源 `generated` 的预留且默认不可信；V0.1 只读，由集群 RBAC、server 护栏、Harness 白名单三层保证；仍仅支持 Bearer token 的专用只读账号，不自动降级为 SSH 后执行 kubectl；多集群目标管理由 SDD-016 承担，模型只见目标别名（FR-002、FR-018，SDD-015）。2026-11-09 的 `K8sReadClient` 手写客户端作为方向调整前的产物保留，不再扩展。
+- 2026-11-16（取代 2026-11-09 的 `httpx` 直连决策）：Kubernetes 能力经 MCP client 接入开源 server（选型 `containers/kubernetes-mcp-server`，本地固定版本部署，stdio 传输），Harness 不再手写 Kubernetes 接口；Harness 负责工具抽象（来源 `builtin|mcp`）、白名单、工具定义哈希基线、参数校验、结果脱敏与摘要；运行时自生成工具不在当前计划内，仅保留来源 `generated` 的预留且默认不可信；V0.1 只读，由集群 RBAC、server 护栏、Harness 白名单三层保证；仍仅支持 Bearer token 的专用只读账号，不自动降级为 SSH 后执行 kubectl；多集群目标管理由 SDD-016 承担，模型只见目标别名（FR-002、FR-018，SDD-015）。2026-11-09 的 `K8sReadClient` 手写客户端已于 2026-12-31 随仓库整洁清理移出代码树（Git 历史可回溯）。
 - 2026-11-05：LLM 适配器暂不抽象多协议、不引入 `ProviderProfile` 或工厂，当前只保留 OpenAI 兼容协议；格式纠错重试属于第一阶段收尾（SDD-014）。
 - 2026-12-12（保 A 档、瘦身 B 档）：优先推进核心 Agent/RAG 求职高价值链路（MCP 白名单与哈希基线、结果脱敏 `15.2`、防间接提示词注入、路径沙箱、诊断闭环、评测与 RAG）；`15.1c` 的 `insecure-skip-tls-verify` 扫描、`15.1b` 的 `Host`/`Origin` 防 DNS Rebinding 校验以及 `SDD-016` 完整加密凭据库后置为可选加固项，不阻塞主线进度。
+- 2026-12-31（仓库整洁清理）：移除已被 MCP 方案替代的手写 K8s 客户端/错误/占位模型（`src/tools/k8s_client.py`、`src/model/errors/k8s_errors.py`、`src/model/models/kubernetes_observation.py`、`src/tools/catalog.py`）、空壳占位文件（`src/main.py`、`src/agent/state.py`、`src/tools/jenkins.py`、`src/tools/kubernetes.py`）以及 `src/agent/` 下与主线零依赖的早期范式练习目录（`plan/`、`react/`、`reflection/`），确保 `src/` 目录严格收敛于运行主线与验证脚本。
 
 ### 待决策问题
 

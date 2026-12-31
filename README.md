@@ -36,7 +36,7 @@ sre-agent-web
 
 ## 本地 SRE 事件工作台
 
-开发和调试不再需要直接运行 `main.py`。使用本地 Web 工作台按事件管理对话，并查看 Agent 的结构化处理过程：
+使用本地 Web 工作台按事件管理对话，并查看 Agent 的结构化处理过程：
 
 ```powershell
 python -m web_app

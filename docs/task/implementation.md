@@ -54,7 +54,7 @@
 | SDD-012 | 高级 Skill/Tool 管理页面 | SDD-005、SDD-006 | `IN_PROGRESS` | 页面支持 Skill ZIP 导入与 Skill/Tool 元数据 CRUD、启停；变更审计并作用于后续请求 |
 | SDD-013 | Skill/Tool 注册结构收敛 | SDD-005 | `IN_PROGRESS` | 包依赖单向且只有一个接线点；阶段一搬家前后 `verify_runtime` 行为一致；阶段二统一两个 Registry 的接口并消除 `SkillToolkit` |
 | SDD-014 | 阶段一收尾：格式纠错重试、重复调用观测、批量统计 | SDD-005、SDD-013 | `IN_PROGRESS` | 模型输出格式失败可有限重试并计数；重复调用在 Harness 内可观测；`verify_runtime` 可批量运行并输出统计 |
-| SDD-015 | 只读 Kubernetes 工具与输出脱敏（阶段二切片一；2026-11-16 起经 MCP 接入） | SDD-014 | `IN_PROGRESS` | `15.0`/`15.1a`/`15.1c`/`15.1b` 已 `DONE`；下一步推进 `15.2`（脱敏）与 `15.4`～`15.6`（摘要/裁剪） |
+| SDD-015 | 只读 Kubernetes 工具与输出脱敏（阶段二切片一；2026-11-16 起经 MCP 接入） | SDD-014 | `IN_PROGRESS` | `15.0`/`15.1a`/`15.1c`/`15.1b`/`15.2` 已 `DONE`；下一步推进 `15.4`～`15.6`（摘要/裁剪） |
 | SDD-016 | 凭据库与连接目标（阶段二切片二） | SDD-015 | `TODO` | 多类型凭据加密存储、只写不读、使用留审计；模型只见目标别名 |
 | SDD-017 | 服务器只读诊断工具（阶段二切片三） | SDD-016 | `TODO` | 通过 SSH 固定命令读取磁盘、内存、负载；无任意 Shell |
 
@@ -77,7 +77,7 @@
   - Kubernetes Pod、事件、描述和日志读取；
   - Jenkins 构建元数据和控制台尾部读取；
   - namespace、资源名、路径、命令、输出大小和超时限制。
-- 当前仓库现状：`src/tools/catalog.py` 仅登记工具候选清单（命名约定 `<领域>_<动作>_<对象>`、权限与风险元数据，不注册 handler）；`src/tools/jenkins.py`、`src/tools/kubernetes.py` 为空占位。
+- 当前仓库现状（2026-12-31 清理更新）：原过渡期占位文件 `src/tools/catalog.py`、`src/tools/jenkins.py`、`src/tools/kubernetes.py` 已随仓库整洁清理移除；当前以 `ToolRegistry` + `MCPStdioAdapter`（SDD-015）作为只读外部工具统一注册入口。
 - 解除条件：重新立项 MCP Server 或改为直接工具注册形态，并按下列验收标准执行边界验收。
 - 验收标准：
   - [ ] 配置缺失时启动失败且错误可定位；
@@ -296,8 +296,8 @@
 
 ### SDD-015 只读 Kubernetes 工具与输出脱敏（阶段二切片一）
 
-- 状态：`IN_PROGRESS`（2026-12-21：`15.0`、`15.1a`、`15.1c`、`15.1b` 已 `DONE`；下一步 `15.2` 输出脱敏）
-- 背景：当前注册的工具只有 `read_skill`，`tools/kubernetes.py`、`tools/jenkins.py` 为空占位，Agent 看不到任何真实系统，只能复述 Skill 手册。本任务让 Agent 能通过只读工具读取真实集群的 Pod 信息，并在可重复的故障演练中评估诊断质量。
+- 状态：`IN_PROGRESS`（2026-12-31：`15.0`、`15.1a`、`15.1c`、`15.1b`、`15.2` 已 `DONE`；当前推进 `15.4`～`15.6` 只读摘要化）
+- 背景：早期注册工具只有 `read_skill`（旧空占位文件 `tools/kubernetes.py`、`tools/jenkins.py` 已于 2026-12-31 清理），Agent 看不到任何真实系统，只能复述 Skill 手册。本任务让 Agent 能通过受控只读 MCP 工具读取真实集群的 Pod 信息，并在可重复的故障演练中评估诊断质量。
 - 目标：Agent 能通过受控、只读、有边界的工具诊断测试集群中的故障 Pod；工具输出进入模型上下文前完成脱敏；故障演练有可重复的统计结果。
 - 方向调整（2026-11-16 用户裁定）：Harness 不再手写 Kubernetes 接口，改为通过 MCP 客户端接入开源 MCP server（选型见下方“选型记录”：`containers/kubernetes-mcp-server`），直接在本地部署调试。Harness 层负责：工具注册与来源标记、准入治理（白名单、定义哈希基线、名称前缀、`namespace` 校验）、结果管道（脱敏、摘要、截断）、凭据不进入模型与日志。MCP 适配层是 SDD-006（MCP Client）的最小先行范围（只读、stdio）；15.1a 验证后再裁定 SDD-006 是否并入。
 - 非目标：不提供任何写操作；不实现凭据库（属 SDD-016，本任务的凭据从本地配置读取）；不做 Jenkins、SSH、节点（`k8s_list_nodes`）；不自己实现 MCP Server，也不手写 Kubernetes API 客户端；不改变 SDD-002 的 `BLOCKED` 状态（SDD-002 指自研 MCP Server，本任务不依赖它）；运行时由 Agent 自己生成工具的能力不在当前计划内（`source` 字段只预留取值，不实现）。
@@ -308,7 +308,7 @@
 #### 前置条件
 
 - [ ] Web 工作台执行 Agent 的方式评估：当前同步执行，带工具的诊断可能持续数十秒甚至更久；至少需要处理客户端断开（`ConnectionAbortedError`），并在文档中记录最坏耗时；是否异步化（202 + 后台线程 + 轮询）由用户裁定。
-- [ ] `catalog.py` 已移除写操作候选 `k8s_create_pod`（用户已在本地完成，推送后同步）。
+- [x] `catalog.py` 已移除写操作候选 `k8s_create_pod`（2026-12-31 整个 `src/tools/catalog.py` 已随 MCP 方案统一清理移除）。
 
 #### 步骤
 
@@ -318,7 +318,7 @@
 | 15.1a | Tool 抽象与 MCP 适配：在现有 `ToolSpec`/`ToolRegistry` 上增加来源（`builtin` / `mcp`，预留 `generated` 但不实现，默认不受信）、风险等级、名称前缀（当前代码采用 `mcp__<server>__<tool>`，≤64 字符）和重名拒绝，并移除 `input_model` 统一收敛为必填 `input_schema`（`to_input_schema` 深拷贝，入口做零依赖 Schema 校验）；MCP stdio 适配（拉起子进程、`initialize`、`list_tools`、转成注册表条目、`call_tool` 结果转 `ToolResult`，`AsyncExitStack` 管生命周期）；白名单与工具定义哈希基线的最小版（白名单外不可调用，描述或 schema 变化即拒绝注册）；失败映射为固定文案的异常，不含 token 和 server 原文；字段设计在开始前评审 | `tools/registry.py`、`skills/read_skill.py`、`agent/runtime.py`、`model/errors/tool_errors.py`、`tools/mcp_client.py`、`tools/mcp_guard.py`、`scripts/verify_registry.py`、`scripts/verify_mcp_client.py`、`scripts/verify_mcp_guard.py` | `DONE` |
 | 15.1b | 选定并在本地拉起开源 K8s MCP server（只读配置，见“选型记录”）；连接页面（用户 2026-11-13 提出，替代 curl 验证）：Web 工作台增加“MCP 服务连接”表单（默认 `.sre-agent-data/secrets/kubeconfig.yaml` 路径）和“测试连接”按钮，测试经 MCP 调用一次只读的 `pods_list_in_namespace`；后端只返回成功或失败及错误类别，不回显 token；结果只显示给操作者，不经过模型与 `IncidentRepository`；凭据暂存 `.sre-agent-data/secrets/`（过渡方案，远端文本录入与主机凭据归入后置 `SDD-016`）；*（2026-12-12 瘦身：`Host`/`Origin` 防 DNS Rebinding 校验列为可选/后置加固，不阻塞主线）* | `src/web/`、`src/web_app.py`、`src/scripts/verify_web_mcp.py` | `DONE` |
 | 15.1c | 配置读取：MCP server 声明（命令、参数、环境变量、kubeconfig 路径）、工具白名单、`K8S_ALLOWED_NAMESPACES`；未配置则不注册 K8s 工具；只配置了一部分则启动失败（Fail-Closed）；*（2026-12-12 瘦身：`kubeconfig` 扫描 `insecure-skip-tls-verify` 列为可选/后置加固，不阻塞主线）* | `config/mcp_settings.py`、`config/__init__.py`、`bootstrap.py`、`scripts/verify_mcp_config.py` | `DONE` |
-| 15.2 | 输出脱敏模块（做成结果管道的一个阶段，含截断）：模式脱敏和“已知密钥精确匹配”两层，接入 `ToolRegistry.execute`，使内置工具和 MCP 工具都无法绕过 | `tools/redaction.py`、`tools/registry.py` | `TODO` |
+| 15.2 | 输出脱敏模块（做成结果管道的一个阶段，含截断）：模式脱敏、结构化键识别与“已知密钥精确匹配”三层，先脱敏后截断，接入 `ToolRegistry.execute`（含 `_failure_result` 摘要脱敏），使内置工具和 MCP 工具都无法绕过 | `tools/redaction.py`、`tools/registry.py`、`model/models/tool_call.py`、`scripts/verify_redaction.py` | `DONE` |
 | 15.3 | ~~`k8s_list_pods`~~ 取消：用 MCP 的 `pods_list_in_namespace`，经 15.1a 白名单暴露（2026-11-16） | — | `CANCELLED` |
 | 15.4 | `k8s__pods_get` 的结果摘要化（数据最小化：不含环境变量值，不返回 Secret 和 ConfigMap 内容；2026-11-17 实测 `pods_get` 返回完整 Pod 对象且文本与结构化各一份，需只取其一并裁剪环境变量值、annotations、uid、volumes 细节，见验证记录）；工具异常信息脱敏后再进入 `summary`（原 SDD-013 的 2.3） | `tools/registry.py`、`tools/redaction.py` | `TODO` |
 | 15.5 | `events_list` 经白名单暴露；在结果管道中实现 Warning 优先、按时间倒序、最多 50 条 | `tools/registry.py` | `TODO` |
@@ -345,7 +345,7 @@ Harness 暴露给模型的工具名带 server 前缀（`k8s__`）；右列为 MC
 - 每次 `call_tool` 有超时（建议 15 秒），超时后终止该调用并返回明确错误；MCP 子进程 I/O 不得阻塞事件循环；
 - 失败返回 `ToolResult(success=False, error_type=...)`，`summary` 只含可帮助排障的信息，不含 token、请求头或完整响应体；
 - 每个工具登记权限、风险等级（只读）和超时；`ToolSpec` 增加只读幂等标记（用于后续去重）；
-- 工具名（含前缀）与 `catalog.py` 和三个内置 Skill 的 `allowed_tools` 保持一致；注册时核对定义哈希基线。
+- 工具名（含前缀 `mcp__<server>__<tool>`）与已注册 MCP 白名单及三个内置 Skill 的 `allowed_tools` 保持一致；注册时核对定义哈希基线。
 
 #### 脱敏规则（FR-017）
 
@@ -626,7 +626,7 @@ Kubernetes 访问形态（用户同意首选 A；备选的比较保留如下）�
 3. **SDD-005 收尾：收紧 `DecisionResponse.evidence_ids` 的语义**：修改 `model/response/decision_response.py` 的字段描述及 `openai_compatible_llm_adapter.py` 的系统提示，明确只能引用 Incident Evidence ID，不得填工具 `call_id`。完成标准：真实模型回归运行，`evidence_ids` 中不再出现 `call_id`。
 4. **SDD-005-E**：实现 `LLMCallSummary` 调用摘要日志（耗时、结果类型、错误类型，不含密钥和完整上下文），并验收超时、重试、错误归一化路径。
 5. **阶段一阶段验收**：结构化 Incident 输入 → 可解析决策；调用失败可定位且不泄露凭据；随后关闭 SDD-003/004/005/013。
-6. 阶段一退出后，按优先级进入 SDD-006 或 SDD-012；SDD-002 恢复 MCP 形态还是改走直接工具注册，届时重新裁定（候选清单见 `src/tools/catalog.py`）。
+6. 阶段一退出后，按优先级进入 SDD-006 或 SDD-012；SDD-002 恢复 MCP 形态还是改走直接工具注册，届时重新裁定（注：2026-11-16 已在 SDD-015 裁定走开源 MCP Server 适配，原 `src/tools/catalog.py` 于 2026-12-31 清理移除）。
 ## 8. 变更记录
 
 | 日期 | 任务 | 变更 | 验证/备注 |
@@ -670,6 +670,12 @@ Kubernetes 访问形态（用户同意首选 A；备选的比较保留如下）�
 | 2026-12-21 | SDD-015 / 15.1b | `15.1b` 后半（`w2-05` 提交 `db73b07`，工作台 `acc-20261221-001` 验收 `8.3/10` 通过）正式转 `DONE`：`ToolRegistry.execute` 显式捕获 `MCPAuthError` 映射 `error_type="auth_failed"` 且兜底去 `{exc}` 原文；`verify_web_mcp.py` 补齐 `MCPAuthError` 与假阳性 `'401'` + `FAKE_TOKEN_XYZ_999` 脱敏断言；`load_baseline_hashes` 抽单点并以 `_ROOT_DIR` 锚定相对路径（消除 CWD 敏感隐患，报错仅含 `p.name`）；完成真集群、错 token、namespace 隔离及 4 道渐进式上线闸门复验 | 本机实跑 `compileall -q src`、`verify_mcp_guard`、`verify_mcp_config`、`verify_web_mcp`、`verify_mcp_client --live`（`src/` 目录，成功转换 4 个只读工具）、AST 依赖方向扫描全部 6/6 退出码 0；`git diff d9c6b0e..db73b07` 凭据扫描 0 命中 |
 | 2026-12-21 | 学习主线 / w2-06 | `w2-06`（精读 Hello-Agents Extra05 + Extra08，对照 `src/skills/`）验收通过（工作台 `acc-20261221-002`，`8.4/10` / 投入 77 分钟）：掌握 Skills 与 MCP 互补分工、渐进式披露（L1/L2/L3）、`registry.py` → `read_skill.py` 两层加载链与 `SKILL.md` / `references/` 拆分规划；补强 `skill://` 防路径泄露/穿越与 `summaries()` + `_load_visible()` 双处校验（防猜 `load_ref` 与 TOCTOU）直觉；焦点推进至 `w2-07` | 概念/代码阅读类任务，核对 `qa-20261221-002` 与 `acc-20261221-002`（均已 `resolved`）；遗留 `pod-diagnosis/SKILL.md:72` 旧工具名待后续对齐 `mcp__k8s__*` |
 | 2026-12-22 | 学习主线 / w2-07 | `w2-07`（文件型知识库实践，提交 `318b140`，工作台 `acc-20261222-001` 验收 `8.2/10` / 投入 120 分钟）正式完成：新增 `src/tools/file_tools.py`（`kb_glob`/`kb_grep`/`kb_read` 三个只读 `ToolSpec(source="builtin")`，`_iter_safe_files` 返回已 `resolve()` 的 `list[Path]` + `is_relative_to()` 沙箱、双层截断与服务端 `max_lines<=120` 钳位）、`src/skills/builtin/kubernetes/pod-diagnosis/references/` 4 篇只读排障手册与 `src/scripts/verify_file_tools.py`（7 条断言）；焦点推进至 `w2-08` | 本机实跑 `verify_file_tools.py`（7/7 `ALL CHECKS PASSED`）、真实 `references/` 目录联调、`kb_grep` 30 条/200 字符截断、Windows/UNC/`..` 拦截、真实 symlink 逃逸拦截、AST 依赖方向扫描（仅 `typing`/`pathlib`/`tools.registry`/`pydantic`）与脱敏扫描全部通过；遗留非阻塞微瑕：`kb_grep` 返回字段 `"total"` 语义建议改 `"returned"`、`kb_read` 越界 `end_line` 收口、`bootstrap.py` 暂未挂载 `build_file_tools` |
+| 2026-12-23 | 学习主线 / w2-08 | `w2-08`（U1b + U2a 考察 a2）补考通过（首考 `7.0/10` → 补考 `9.0/10`）：仅留 2 处措辞提醒供 W3 复用——受限解码（`strict: true`）防不住 `finish_reason="length"` 截断、参数值幻觉与业务语义越权；`SkillRegistry` 双处校验还防模型跳过 `summaries()` 伪造 `load_ref` | 成绩已写入 `ai-learning-os/data/progress.json`（`assessments["W2"]`） |
+| 2026-12-26 | 学习主线 / w2-09 | `w2-09`（`h-W2` Lost in the Middle + 20 题评测集 `eval/kb_qa_v1.jsonl` + 提交 `eec34e8`，前序 `43041fe` 已修 `kb_grep` `"total"` → `"returned"`）微补学复验通过（`8.0/10` / 投入 248 分钟）：安全红线一票否决与 3 类指标拆分准确，U 曲线摆放直觉到位；纠偏首/中/尾实验须比较 `expected_points` 差值 `Δ=max(首,尾)-中` 而非 `Recall@K` | 核验 `eec34e8`、`eval/kb_qa_v1.jsonl`（20 行）；遗留 `verify_file_tools.py` 显式断言 `"returned"`、`kb_read` `start_line > total_lines` 收口、`bootstrap.py` 挂载及 `pod-diagnosis/SKILL.md:72` 旧工具名对齐，已排入 W3 前半周顺手收口 |
+| 2026-12-26 | 周复盘 / w2-10 → W3 | W2 收官（`w2-01`~`w2-09` 9/9 通过，均分 `8.32/10`，已记实际 `1232m` / 计划 `1170m`），完成 `w2-10` 预习思考留档与 `weekly-retro` 排课落盘：W3 自 `2026-12-26` 起跑至 `2027-01-03`（`1/1` 元旦休整，总 `1050m`），确立距离 `2027-02-04` 除夕前冻结 40 天内「保 A 档核心、瘦身 B 档外围」节奏，焦点推进至 `w3-01`（`OpenAICompatibleLLMAdapter` 原生 `tools` + `tool_calls` 改造） | 仅文档与 `ai-learning-os` 看板 JSON 更新，未改动 `src/` 业务代码；已备份原 JSON 并通过 `ai-learning-os` 单测复核 |
+| 2026-12-31 | 学习主线 / w3-01 | `w3-01`（`OpenAICompatibleLLMAdapter` 原生 `tools` + `tool_calls` 改造 + W2 文件工具 2 处边界收口，提交 `634fea8`→`c5be9b5`→`6744550`→`03efe51`→`a7c1a51`，工作台 `acc-20261231-001` 验收 `8.5/10` 通过）正式完成：`available_tools` 走顶层 `tools=`、`available_skills` 移入 `system`、`agent_history` 按 Append-Only 映射为标准 `assistant(tool_calls)` + `tool(tool_call_id)`（裁剪 `elapsed_ms` 减噪）、保持 `model.models.tool_call.ToolCall` 防腐层稳定、`decide()` 以 `stage` 三态区分纠错文案并以 `exc.finish_reason == "length"` 精确拦截截断、`LLMSettings` 锚定 `_ROOT_ENV`；收口 `file_tools.py` `start_line > total_lines` 边界与 `verify_file_tools.py` `"returned"`/越界断言；焦点推进至 `w3-02`（`15.2` 结果脱敏与截断管道） | 本机基于 `a7c1a51` 实跑 `compileall -q src`、`verify_file_tools`（8 项 `ALL CHECKS PASSED`）、直连私有化真模型 `verify_runtime`（第 1 轮原生 `read_skill` 1.1s → 第 2 轮 `FinalDecision` 5.2s，`findings=7, recommendations=8, confidence=0.78`）、AST 包依赖方向扫描（`DEP_VIOLATIONS: []`）与 `git diff eec34e8..a7c1a51` 脱敏扫描（`SECRET_SCAN_HITS: []`）全部 5/5 退出码 0 |
+| 2026-12-31 | SDD-015 / 15.2 | `15.2`（`w3-02` 提交 `f3497d2`，工作台 `acc-20261231-002` 验收 `8.0/10` 通过，投入 120 分钟）正式转 `DONE`：新增 `src/tools/redaction.py`（三层脱敏：精确值降序匹配 + 结构化键识别 + 预编译防 ReDoS 正则兜底；先脱敏后截断 + 单字符串/总预算上限 + 零原文统计与幂等）、`ToolRegistry.execute` 与 `_failure_result` 强绑定默认脱敏出口、`ToolResult` 向后兼容新增 `redacted`/`truncated` 状态位及 `src/scripts/verify_redaction.py`（10 项离线安全断言）；焦点推进至 `w3-03`（`15.4`～`15.6` 只读摘要化 + `bootstrap` 挂载） | 基于 `f3497d2` 实跑 `compileall -q src`、`verify_redaction`（10/10）、`verify_registry`（9/9）、`verify_file_tools`、`verify_web_mcp`、`verify_mcp_guard`、`verify_mcp_config`、AST 包依赖扫描（0 违规）与凭据扫描（0 泄露）全部退出码 0 |
+| 2026-12-31 | 仓库整洁与 SDD 文档同步 | 经用户确认执行纯清理（承接 `706c06f` 已删 `main.py`/`state.py`/`jenkins.py`/`kubernetes.py`/`zk-services-71-100.yaml`）：删除 `src/tools/k8s_client.py`、`src/model/errors/k8s_errors.py`、`src/model/models/kubernetes_observation.py`、`src/tools/catalog.py` 及 `src/agent/{plan,react,reflection}/`（16 个零引用早期 Demo 文件），同步清理 `tools/__init__.py` 与 `model/errors/__init__.py` 死导出，并同步 `CLAUDE.md`、`README.md`、`docs/PRD.md` 与 `docs/task/implementation.md` | 本机实跑 `compileall -q src`、全包导入（`ALL_IMPORTS_OK`）、`verify_redaction`、`verify_file_tools`、`verify_mcp_guard`、`verify_mcp_config`、AST 包依赖扫描（0 违规）与死引用扫描（0 命中）全部退出码 0；注：`verify_registry`/`verify_mcp_client`/`verify_web_mcp` 因 `706c06f` 中 `src/bootstrap.py:28` 在研函数 `_collect_static_secrets` 尚未定义而报 `NameError`（未改动 `bootstrap.py`，待 `w3-03` 补齐后复跑）；仅本地提交，未推送 |
 
 ## 9. 阻塞与风险
 
